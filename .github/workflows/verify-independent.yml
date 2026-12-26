@@ -1,0 +1,39 @@
+name: Verify independent episode comparison
+on:
+  push:
+    branches: [verify/patriots-reconcile]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Read episode inventory
+        env:
+          YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
+        run: |
+          cd scripts
+          python3 - <<'PY'
+          import patriots_reconcile as r, json
+          r.WORK.mkdir(mode=0o700)
+          rows=r.snapshot()
+          (r.WORK/'inventory.json').write_text(json.dumps(rows))
+          print('INVENTORY',len(rows))
+          PY
+      - name: Verify public catalog and compare without downloading media
+        run: |
+          cd scripts
+          curl --fail --silent --show-error --location https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp -o "$RUNNER_TEMP/episode-reconcile/yt-dlp"
+          echo "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf  $RUNNER_TEMP/episode-reconcile/yt-dlp" | sha256sum -c -
+          python3 - <<'PY'
+          import patriots_reconcile as r, json
+          assert not r.live_window()
+          rows=r.compare(json.loads((r.WORK/'inventory.json').read_text()))
+          for k,v in rows.items():
+              print('REPORT', k,v['line']['seconds'],v['status'],(v['source'] or {}).get('seconds'))
+          PY
