@@ -11,7 +11,8 @@ meta.patriots, ושולחת SMS דרך ימות המשיח (SendSms) — רק א
 השדות done / last_replaced מתאפסים בכל ריצה של הכלי, ולכן במצב תקין הם 0/ריק —
 אסור להסתמך עליהם כדי לקבוע "עלה/לא עלה". לכן הבדיקה נשענת על failed ועל last_run.
 
-מריצים אחרי ריצת הבוקר של ה-VM (06:30 שעון ישראל) + קריאת הגשר (עד 30 דק'Ԃ9.
+בדיקה מתוזמנת ב־08:17 בישראל אחרי ניסיון הבוקר. התאריכים נלקחים רק ממפת השגיאות.
+היעדר דוח עדכני אינו ראיה לכישלון ההחלפה.
 
 סודות (Secrets, ב-Settings ← Secrets and variables ← Actions):
   YEMOT_API_KEY   — מפתח ה-API של ימות (אותו אחד של הגשר/המבזק).
@@ -62,8 +63,9 @@ def gh(path):
 
 def parse_time(s):
     try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
-    except (ValueError, AttributeError):
+        parsed = datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+        return parsed if parsed and parsed.tzinfo else None
+    except (ValueError, AttributeError, TypeError):
         return None
 
 
@@ -136,6 +138,22 @@ def send_sms(message):
     return ok, body
 
 
+def failure_message(failed, errors):
+    # "found" includes successful episodes. Never report these as failures.
+    dates = []
+    if isinstance(errors, dict) and len(errors) == failed:
+        try:
+            dates = [datetime.strptime(day, "%Y-%m-%d").strftime("%d.%m")
+                     for day in sorted(errors, reverse=True)]
+        except (ValueError, TypeError):
+            dates = []
+    tail = ""
+    if dates:
+        tail = " (" + ", ".join(dates[:3]) + (" ועוד" if len(dates) > 3 else "") + ")"
+    count = "פרק אחד" if failed == 1 else f"{failed} פרקים"
+    return f"החלפת {count} בגרסה המלאה נכשלה בניסיון האחרון{tail}."
+
+
 def main():
     test = os.environ.get("SMS_TEST", "").strip().lower() in ("1", "true", "yes", "on")
     if test:
@@ -144,36 +162,44 @@ def main():
         sys.exit(0 if ok else 1)
 
     now = datetime.now(timezone.utc)
+    local = now.astimezone(IL)
+    scheduled = os.getenv("GITHUB_EVENT_NAME") == "schedule"
+    if scheduled and not 8 <= local.hour < 23:
+        print("מחוץ לחלון הבדיקה היומי — לא נשלח SMS.")
+        return
     issue = status_issue()
     meta = meta_of(issue)
     reasons = []
-
-    if issue is None:
-        reasons.append("אין דוח מצב של הקו — כנראה הגשר לא רץ.")
     p = (meta or {}).get("patriots")
-    if issue is not None and not p:
-        reasons.append("אין נתוני פטריוטים בדוח — אי אפשר לאמת שהתוכנית עלתה.")
-    elif p:
-        failed = int(p.get("failed") or 0)
+    if issue is None:
+        reasons.append("אין דוח מצב של הקו — אי אפשר לאמת את ההעלאה.")
+    elif not isinstance(p, dict) or not p:
+        reasons.append("אין נתוני פטריוטים בדוח — אי אפשר לאמת את ההעלאה.")
+    else:
         last_run = parse_time(p.get("last_run"))
-        found = p.get("found") or []
-        if failed > 0 and "version" not in p:
-            # סטטוס בלי version = נכתב מגרסה ישנה (לפני v14), למשל הכלי הישן שעוד
-            # מותקן במחשב הביתי ודורס את הסטטוס של השרת. לא מתריעים על סמך זה.
-            print(f"failed={failed} בסטטוס בלי version (כלי ישן, לא השרת) — מתעלם.")
-            failed = 0
-        if failed > 0:
-            dates = ", ".join(str(d) for d in found[:3])
-            tail = f" ({dates})" if dates else ""
-            reasons.append(f"{failed} פרקים נכשלו בהחלפה לגרסה המוכנה{tail}.")
-        if last_run is None or now - last_run > STALE_PATRIOTS:
-            reasons.append(f"כלי הפטריוטים לא רץ מאז {il(last_run)} — ייתכן שה-VM מושבת.")
-
+        morning = local.replace(hour=6, minute=30, second=0, microsecond=0)
+        if last_run is None or last_run > now + timedelta(minutes=5):
+            reasons.append("בדוח חסר זמן ריצה תקין.")
+        elif now - last_run > STALE_PATRIOTS:
+            reasons.append(f"אין דוח ריצה עדכני מאז {il(last_run)}.")
+        elif scheduled and last_run < morning:
+            reasons.append("טרם התקבל דוח מניסיון הבוקר. מצב ההחלפה אינו ידוע.")
+        elif not p.get("version"):
+            print("דוח ישן ללא גרסת שרת — לא ניתן לאמת החלפה, אין התראת כשל על סמך דוח זה.")
+            return
+        else:
+            failed = p.get("failed")
+            if type(failed) is not int or failed < 0:
+                reasons.append("דוח ההחלפה אינו תקין.")
+            elif failed:
+                reasons.append(failure_message(failed, p.get("errors")))
+            else:
+                print("בדוח הריצה לא נרשם כשל בהחלפה.")
     if not reasons:
-        print("הפטריוטים תקינים — לא נשלח SMS.")
+        print("אין התראה לשליחה.")
         return
 
-    msg = "הקו — הפטריוטים לא עלו: " + " ".join(reasons) + " בדקו את דוח מצב הקו."
+    msg = "הקו — עדכון הפטריוטים: " + " ".join(reasons) + " בדקו את דוח מצב הקו."
     print("סיבות להתראה:", msg)
     ok, _ = send_sms(msg)
     if not ok:

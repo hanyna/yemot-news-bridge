@@ -1,58 +1,69 @@
 name: Patriots SMS alert
 
-# התראת SMS יומית דרך ימות המשיח כשתוכנית הפטריוטים לא עלתה (scripts/patriots_sms.py).
-# שולח SMS רק אם משהו לא תקין: פרק נכשל בהחלפה, או שכלי הפטריוטים (ה-VM) לא רץ.
-# אם הכול תקין — שקט. מספר היעד נשמר ב-Secret בשם SMS_TO (לא בקוד).
-#
-# השעה: 00:40 שעון ישראל — אחרי שריצת הלילה של ה-VM (23:40) מסתיימת (בערך 00:05)
-# והגשר קורא את הסטטוס. GitHub עובד לפי UTC ואין לו שעון קיץ, לכן שתי שעות:
-# 22:40 UTC (חורף) ו-21:40 UTC (קיץ), והצעד הראשון בוחר אחת מהן לפי שעון החורף/קיץ בישראל.
-# חשוב: לא בודקים מה השעה בפועל — GitHub מאחר לפעמים בשעות (בנובמבר 2026 כל הריצות
-# הגיעו באיחור של 4–5 שעות, נפלו מחוץ לחלון 00:30–01:30, ושום בדיקה לא רצה). בוחרים
-# לפי איזה תזמון הפעיל את הריצה, כך שגם ריצה מאוחרת בודקת ושולחת.
+# 06:30 Israel time + up to 2 minutes jitter + 60 minutes timeout
+# + time for the bridge to publish the morning status. GitHub can queue runs.
 on:
   schedule:
-    - cron: "40 22 * * *"
-    - cron: "40 21 * * *"
+    - cron: "17 8 * * *"
+      timezone: "Asia/Jerusalem"
   workflow_dispatch:
     inputs:
       test:
         description: "שליחת SMS בדיקה מיד (1 = כן)"
         required: false
         default: "0"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/patriots-sms.yml"
+      - "scripts/patriots_sms.py"
+      - "scripts/patriots_audit.py"
+      - "scripts/test_patriots_sms.py"
 
 permissions:
   issues: read
+  contents: read
 
 concurrency:
-  group: patriots-sms
+  group: patriots-sms-${{ github.event_name }}
+  cancel-in-progress: false
 
 jobs:
-  sms:
+  verify:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Only the cron that matches Israel winter/summer time
-        id: when
-        env:
-          FIRED: ${{ github.event.schedule }}
-        run: |
-          want="40 22 * * *"                                   # חורף (UTC+2)
-          [ "$(TZ=Asia/Jerusalem date +%z)" = "+0300" ] && want="40 21 * * *"   # קיץ (UTC+3)
-          if [ "${{ github.event_name }}" != "schedule" ] || [ "$FIRED" = "$want" ]; then
-            echo "go=1" >> "$GITHUB_OUTPUT"
-          else
-            echo "התזמון הזה ($FIRED) שייך לעונה השנייה — מדלג. (הפעיל: $want)"
-          fi
       - uses: actions/checkout@v5
-        if: steps.when.outputs.go == '1'
+        with:
+          persist-credentials: false
+      - name: Offline regression tests (no SMS credentials)
+        run: python3 -m unittest discover -s scripts -p 'test_patriots_sms.py' -v
+      - name: Check live episode announcements (read only, no SMS)
+        env:
+          YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
+        run: python3 scripts/patriots_audit.py
+
+  sms:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Check patriots and alert by SMS
-        if: steps.when.outputs.go == '1'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
-          YEMOT_SMS_TOKEN: ${{ secrets.YEMOT_SMS_TOKEN }}   # אופציונלי: מספר-מערכת:סיסמה
-          SMS_TO: ${{ secrets.SMS_TO }}                     # חובה: מספר היעד
-          SMS_FROM: ${{ secrets.SMS_FROM }}                 # אופציונלי: שם/מספר שולח
+          YEMOT_SMS_TOKEN: ${{ secrets.YEMOT_SMS_TOKEN }}
+          SMS_TO: ${{ secrets.SMS_TO }}
+          SMS_FROM: ${{ secrets.SMS_FROM }}
           SMS_TEST: ${{ github.event.inputs.test }}
         run: python3 scripts/patriots_sms.py
+      - name: Review recent announcement durations (read only)
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
+        run: python3 scripts/patriots_audit.py
