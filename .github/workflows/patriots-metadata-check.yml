@@ -19,12 +19,12 @@ jobs:
           node --version
           python - <<'PY'
           import re, subprocess, json
-          def query(target, flat=True):
+          def query(target):
               cmd = ["yt-dlp", "--ignore-config", "--simulate", "--skip-download",
                      "--no-check-formats", "--socket-timeout", "10", "--retries", "0",
                      "--extractor-retries", "0", "--no-cache-dir", "--js-runtimes", "node",
                      "--dump-json"]
-              cmd += ["--flat-playlist", "--playlist-end", "35"] if flat else ["--no-playlist"]
+              cmd += ["--flat-playlist", "--playlist-end", "220"]
               try:
                   proc = subprocess.run(cmd+[target], capture_output=True, text=True, timeout=42)
               except subprocess.TimeoutExpired:
@@ -37,42 +37,24 @@ jobs:
                   return [], "error"
               return [json.loads(row) for row in proc.stdout.splitlines() if row], "ok"
 
-          ids = {}
-          for d in [22, 24, 23, 19]:
-              rows, status = query(f"ytsearch15:הפטריוטים {d}.12.2026 התוכנית המלאה")
-              print("search", d, status, len(rows), flush=True)
-              for rank, row in enumerate(rows, 1):
+          sources = {"uploads":"https://www.youtube.com/@c14news/videos",
+                     "playlist":"https://www.youtube.com/playlist?list=PL8E54R76rowCcCOn_HQf36o1RF3_oD3z4",
+                     "broadcasts":"https://www.youtube.com/@c14news/streams",
+                     "short-date":"ytsearch12:הפטריוטים 22.12.26",
+                     "full-date":"ytsearch12:הפטריוטים 22.12.2026"}
+          for label, target in sources.items():
+              rows, status = query(target)
+              print("source",label,status,len(rows))
+              for rank,row in enumerate(rows,1):
                   title = row.get("title") or ""
-                  if "הפטריוטים" not in title or not re.search(r"התוכ?נית המלאה", title):
-                      continue
-                  if not re.search(rf"(?<![0-9]){d}[./]12[./](?:20)?26(?![0-9])", title):
-                      continue
+                  if label == "playlist" and rank > 12: break
+                  if label in ["broadcasts","uploads"] and "הפטריוטים" not in title: continue
                   video = row.get("id") or ""
-                  if not re.fullmatch("[a-zA-Z0-9_-]{11}",video):
-                      continue
-                  channel_match = "C14" in (row.get("channel") or "").upper()
-                  duration = int(row.get("duration") or 0)
-                  print("match", d, video, "rank", rank, "C14", channel_match,
-                        "seconds", duration, "long_date", f"{d}.12.2026" in title)
-                  if channel_match: ids.setdefault(d, video)
-          for tab in ["streams", "videos"]:
-              rows, status = query("https://www.youtube.com/@c14news/"+tab)
-              print("channel",tab,status,len(rows))
-              for row in rows:
-                  title = row.get("title") or ""
-                  match = re.search(r"(?<![0-9])(19|20|21|22|23|24)[./]12[./](?:20)?26(?![0-9])", title)
-                  video = row.get("id") or ""
-                  if match and "הפטריוטים" in title and re.fullmatch("[a-zA-Z0-9_-]{11}",video):
-                      d = int(match[1])
-                      secs = int(row.get("duration") or 0)
-                      full = bool(re.search(r"התוכ?נית המלאה", title))
-                      print("channel-day", d, video, "seconds", secs, "full", full)
-                      if full and secs >= 2400: ids[d] = video
-          for d in [22,24]:
-              video = ids.get(d) or ("BqKbUgiNC4I" if d==24 else None)
-              if not video: continue
-              rows,status = query("https://www.youtube.com/watch?v="+video,False)
-              print("metadata",d,status,"audio formats",sum(
-                  1 for row in rows for f in row.get("formats",[]) if f.get("acodec") not in [None, "none"]))
-              if status in ["sign in", "http error 429"]: break
+                  if not re.fullmatch("[a-zA-Z0-9_-]{11}",video): continue
+                  secs = int(row.get("duration") or 0)
+                  if secs < 2100 and secs != 0: continue
+                  dates = re.findall(r"[0-9]{1,2}[./-][0-9]{1,2}(?:[./-][0-9]{2,4})?", title)
+                  print("listing",rank,video,"date",dates[:2],"seconds",secs,
+                        "show","הפטריוטים" in title,"full",bool(re.search(r"התוכ?נית המלאה",title)),
+                        "C14","C14" in (row.get("channel") or "").upper())
           PY
