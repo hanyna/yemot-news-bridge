@@ -67,6 +67,23 @@ class TestAlerts(unittest.TestCase):
             self.assertFalse(self.run_check("2026-12-24T22:12:50Z", now=stamp))
 
 
+    def test_line_gap_despite_clean_vm(self):
+        with patch.dict(os.environ, {"PATRIOTS_PENDING": "2026-12-22"}):
+            msg = self.run_check("2026-12-25T04:55:06Z", 0, {})
+            self.assertIn("22.12", msg)
+
+    def test_combined_message(self):
+        with patch.dict(os.environ, {"PATRIOTS_PENDING": "2026-12-22"}):
+            msg = self.run_check("2026-12-25T04:55:06Z", 2, {"2026-12-22": "", "2026-12-23": ""})
+            self.assertEqual(msg.count("22.12"), 1)
+            self.assertIn("23.12", msg)
+
+    def test_resolved_vm_alert(self):
+        with patch.dict(os.environ, {"PATRIOTS_RESTORED": "2026-12-22"}):
+            msg = self.run_check("2026-12-25T04:55:06Z", 1, {"2026-12-22": ""})
+            self.assertFalse(msg)
+
+
 class TestAnnouncements(unittest.TestCase):
     def test_lengths(self):
         self.assertEqual(audit.minutes("פרק, באורך שעה ו 33 דקות."), 93)

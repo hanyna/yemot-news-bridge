@@ -16,12 +16,10 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/patriots-sms.yml"
-      - "scripts/patriots_sms.py"
-      - "scripts/patriots_audit.py"
-      - "scripts/test_patriots_sms.py"
+      - "scripts/patriots*.py"
+      - "scripts/test_patriots*.py"
 
 permissions:
-  issues: read
   contents: read
 
 concurrency:
@@ -29,29 +27,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
-    if: github.event_name == 'push'
+  reconcile:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 40
+    outputs:
+      pending: ${{ steps.report.outputs.pending }}
+      restored: ${{ steps.report.outputs.restored }}
+      review: ${{ steps.report.outputs.review }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Offline regression tests (no SMS credentials)
-        run: python3 -m unittest discover -s scripts -p 'test_patriots_sms.py' -v
-      - name: Check live episode announcements (read only, no SMS)
+          sparse-checkout: scripts
+      - name: Offline regression tests (no credentials)
+        run: python3 -m unittest discover -s scripts -p 'test_patriots*.py' -v
+      - name: Read actual WAV durations and announcements
         env:
           YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
-        run: python3 scripts/patriots_audit.py
+        run: python3 scripts/patriots_reconcile.py inventory
+      - name: Compare the official listings and prepare public episodes (no line credentials)
+        env:
+          PATRIOTS_APPLY: ${{ github.event_name == 'schedule' && '1' || '0' }}
+        run: |
+          work="$RUNNER_TEMP/episode-reconcile"
+          curl --fail --silent --show-error --max-time 60 --location https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp -o "$work/yt-dlp"
+          echo "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf  $work/yt-dlp" | sha256sum -c -
+          if [[ "$PATRIOTS_APPLY" == "1" ]] && ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg
+          fi
+          python3 scripts/patriots_reconcile.py compare
+      - name: Write summary only on push
+        if: github.event_name == 'push'
+        run: python3 scripts/patriots_reconcile.py report
+      - name: Recheck slots, back up, replace verified episodes and summarize
+        id: report
+        if: github.event_name == 'schedule'
+        env:
+          YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
+          PATRIOTS_APPLY: "1"
+        run: python3 scripts/patriots_reconcile.py report
+      - name: Remove temporary media
+        if: always()
+        run: rm -rf -- "${RUNNER_TEMP:?}/episode-reconcile"
 
   sms:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: reconcile
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          sparse-checkout: scripts
       - name: Check patriots and alert by SMS
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -60,10 +92,7 @@ jobs:
           SMS_TO: ${{ secrets.SMS_TO }}
           SMS_FROM: ${{ secrets.SMS_FROM }}
           SMS_TEST: ${{ github.event.inputs.test }}
+          PATRIOTS_PENDING: ${{ needs.reconcile.outputs.pending }}
+          PATRIOTS_RESTORED: ${{ needs.reconcile.outputs.restored }}
+          PATRIOTS_REVIEW: ${{ needs.reconcile.outputs.review }}
         run: python3 scripts/patriots_sms.py
-      - name: Review recent announcement durations (read only)
-        if: github.event_name == 'schedule'
-        continue-on-error: true
-        env:
-          YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
-        run: python3 scripts/patriots_audit.py

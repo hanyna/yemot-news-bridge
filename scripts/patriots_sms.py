@@ -6,7 +6,7 @@ meta.patriots, ושולחת SMS דרך ימות המשיח (SendSms) — רק א
   - failed > 0             — ההחלפה בגרסה המוכנה נכשלה בפרק אחד או יותר.
   - last_run ישן מ-26 שעות  — כלי הפטריוטים (ה-VM) לא רץ.
   - אין דוח מצב / אין נתוני פטריוטים — אי אפשר לאמת שהפטריוטים עלו.
-אם הכול תקין — לא נשלח דבר (זו הכוונה: SMS רק כשלא עלה).
+הבדיקה העצמאית מוסיפה פערי אורך לאותה הודעה ומסירה כשלים שתוקנו בפועל.
 
 השדות done / last_replaced מתאפסים בכל ריצה של הכלי, ולכן במצב תקין הם 0/ריק —
 אסור להסתמך עליהם כדי לקבוע "עלה/לא עלה". לכן הבדיקה נשענת על failed ועל last_run.
@@ -154,6 +154,21 @@ def failure_message(failed, errors):
     return f"החלפת {count} בגרסה המלאה נכשלה בניסיון האחרון{tail}."
 
 
+def reconciliation_dates(name):
+    days = set()
+    for value in os.getenv(name, "").split(","):
+        try:
+            days.add(datetime.strptime(value, "%Y-%m-%d").date().isoformat())
+        except ValueError:
+            pass
+    return days
+
+
+def display_dates(days):
+    return ", ".join(datetime.strptime(d, "%Y-%m-%d").strftime("%d.%m")
+                     for d in sorted(days, reverse=True)[:7])
+
+
 def main():
     test = os.environ.get("SMS_TEST", "").strip().lower() in ("1", "true", "yes", "on")
     if test:
@@ -167,10 +182,20 @@ def main():
     if scheduled and not 8 <= local.hour < 23:
         print("מחוץ לחלון הבדיקה היומי — לא נשלח SMS.")
         return
-    issue = status_issue()
+    pending = reconciliation_dates("PATRIOTS_PENDING") if scheduled else set()
+    restored = reconciliation_dates("PATRIOTS_RESTORED") if scheduled else set()
+    review = reconciliation_dates("PATRIOTS_REVIEW") if scheduled else set()
+    try:
+        issue = status_issue()
+    except (OSError, ValueError):
+        issue = None
     meta = meta_of(issue)
     reasons = []
     p = (meta or {}).get("patriots")
+    if review:
+        reasons.append("נדרשת בדיקה בקו אחרי ניסיון החלפה: " + display_dates(review) + ".")
+    if pending:
+        reasons.append("כנראה נשארה הקלטה במקום הגרסה המלאה: " + display_dates(pending) + ".")
     if issue is None:
         reasons.append("אין דוח מצב של הקו — אי אפשר לאמת את ההעלאה.")
     elif not isinstance(p, dict) or not p:
@@ -186,13 +211,18 @@ def main():
             reasons.append("טרם התקבל דוח מניסיון הבוקר. מצב ההחלפה אינו ידוע.")
         elif not p.get("version"):
             print("דוח ישן ללא גרסת שרת — לא ניתן לאמת החלפה, אין התראת כשל על סמך דוח זה.")
-            return
         else:
             failed = p.get("failed")
             if type(failed) is not int or failed < 0:
                 reasons.append("דוח ההחלפה אינו תקין.")
             elif failed:
-                reasons.append(failure_message(failed, p.get("errors")))
+                errors = p.get("errors")
+                if isinstance(errors, dict) and len(errors) == failed:
+                    remaining = set(errors) - restored - pending - review
+                    if remaining:
+                        reasons.append(failure_message(len(remaining), {k: "" for k in remaining}))
+                elif not pending and not review:
+                    reasons.append(failure_message(failed, errors))
             else:
                 print("בדוח הריצה לא נרשם כשל בהחלפה.")
     if not reasons:
