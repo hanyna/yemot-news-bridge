@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -195,9 +196,9 @@ func TestFetchC14Dedup(t *testing.T) {
 }
 
 func TestDownloadC14DVR(t *testing.T) {
-	var hits int
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
+		hits.Add(1)
 		w.Write([]byte("TS" + r.URL.Query().Get("startTime")))
 	}))
 	defer srv.Close()
@@ -217,8 +218,8 @@ func TestDownloadC14DVR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hits != 3 {
-		t.Errorf("מספר הורדות=%d, ציפיתי 3", hits)
+	if hits.Load() != 3 {
+		t.Errorf("מספר הורדות=%d, ציפיתי 3", hits.Load())
 	}
 	// כל קטע הוא "TS<ms>" — שלושתם צריכים להיות בקובץ, לפי הסדר.
 	for _, ms := range []int64{1000000, 1004000, 1008000} {
@@ -230,9 +231,7 @@ func TestDownloadC14DVR(t *testing.T) {
 
 func TestDownloadC14DVRTolerateMissing(t *testing.T) {
 	// קטע אחד מתוך הרבה נכשל — ההקלטה עדיין מצליחה.
-	var n int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n++
 		if r.URL.Query().Get("startTime") == "1004000" {
 			w.WriteHeader(http.StatusNotFound)
 			return

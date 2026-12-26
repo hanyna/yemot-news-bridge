@@ -44,7 +44,7 @@ const patriotsDefaultPlaylist = "PL8E54R76rowCcCOn_HQf36o1RF3_oD3z4"
 
 // patriotsVersion נכתב בתחילת כל ריצה — כדי שתמיד יהיה ברור איזו גרסה רצה
 // (היו מקרים שהותקנה גרסה ישנה מ-zip באותו שם).
-const patriotsVersion = "v14 (11.11.2026) — סיבת הכישלון נשמרת בסטטוס (errors) ומגיעה לדוח מצב הקו"
+const patriotsVersion = "v15 (26.12.2026) — אימות כותרות ללא שנה לפי רצף הפרקים בערוץ"
 
 // patriotsMain — נקודת הכניסה של תת-הפקודה (מ-main.go).
 func patriotsMain() {
@@ -144,6 +144,7 @@ func patriotsMain() {
 
 	// 1) ישיר ומהיר: חיפוש ממוקד לכל יום בחלון.
 	searched := 0
+	var shortDates []time.Time
 	for i := 0; i <= daysBack; i++ {
 		d := now.AddDate(0, 0, -i)
 		if d.Weekday() == time.Friday {
@@ -155,11 +156,32 @@ func patriotsMain() {
 		}
 		searched++
 		key := fmt.Sprintf("%d.%d.%d", d.Day(), int(d.Month()), d.Year())
-		if found := ytdlpSearchDay(ytdlp, showName, channelName, d); len(found) > 0 {
+		found, short := ytdlpSearchDay(ytdlp, showName, channelName, d)
+		if len(found) > 0 {
 			log.Printf("חיפוש ממוקד %s: נמצא — %.80s", key, found[0].title)
 			addAll(found)
+		} else if short {
+			shortDates = append(shortDates, d)
 		} else {
 			log.Printf("חיפוש ממוקד %s: לא נמצא ביוטיוב (עוד לא עלה, או שאין תוכנית ביום הזה).", key)
+		}
+	}
+
+	// Resolve a day/month title only in the official chronological uploads,
+	// even if a different day's normal search succeeded. One bounded lookup.
+	if len(shortDates) > 0 {
+		list, e := ytdlpListLimited(ytdlp, channelBase+"/videos", 220, 1, 90*time.Second)
+		if e != nil {
+			log.Print("לא ניתן לאמת כרגע את השנה ברשימת הסרטונים של הערוץ.")
+		} else {
+			for _, d := range shortDates {
+				if v, ok := verifiedShortDate(list, showName, d); ok {
+					addAll([]c14Video{v})
+					log.Printf("תאריך ללא שנה אומת לפי פרקים סמוכים: %s.", d.Format("02.01.2006"))
+				} else {
+					log.Printf("התאריך %s לא אומת — אין החלפה לפי שנה משוערת.", d.Format("02.01"))
+				}
+			}
 		}
 	}
 
@@ -506,7 +528,7 @@ func normDate(m []string) string {
 // ytdlpSearchDay מחפש ביוטיוב את התוכנית המלאה של יום מסוים לפי הכותרת —
 // "הפטריוטים 5.11.2026 התוכנית המלאה" — ומחזיר רק תוצאות של הערוץ הנכון,
 // עם אותו תאריך בכותרת. כך מוצאים את התוכנית בכל מקום שערוץ 14 שמו אותה.
-func ytdlpSearchDay(ytdlp, show, channelName string, d time.Time) []c14Video {
+func ytdlpSearchDay(ytdlp, show, channelName string, d time.Time) ([]c14Video, bool) {
 	want := fmt.Sprintf("%d.%d.%d", d.Day(), int(d.Month()), d.Year())
 	q := fmt.Sprintf("%s %s התוכנית המלאה", show, want)
 	args := []string{"--flat-playlist", "--no-warnings", "--no-progress",
@@ -527,14 +549,15 @@ func ytdlpSearchDay(ytdlp, show, channelName string, d time.Time) []c14Video {
 		err := cmd.Run()
 		cancel()
 		if err == nil {
-			return filterSearchLines(out.String(), show, channelName, want)
+			hits := filterSearchLines(out.String(), show, channelName, want)
+			return hits, len(hits) == 0 && hasShortDateHit(out.String(), show, channelName, d)
 		}
 		log.Printf("הערה: חיפוש ביוטיוב (%s) נכשל (ניסיון %d): %v: %.200s", want, try, err, strings.TrimSpace(out.String()))
 		if try < 2 {
 			time.Sleep(5 * time.Second)
 		}
 	}
-	return nil
+	return nil, false
 }
 
 // filterSearchLines מסנן שורות "id|channel|title" מחיפוש: רק תוכנית מלאה של
@@ -572,6 +595,10 @@ func ytdlpPlaylist(ytdlp, playlist string) ([]c14Video, error) {
 // הסרטונים של ערוץ — דרך yt-dlp (אמין יותר מגירוד העמוד). limit > 0 = רק
 // ה-N הראשונים (בערוץ: החדשים ביותר) — מהיר, ומספיק לחלון של כמה ימים.
 func ytdlpList(ytdlp, url string, limit int) ([]c14Video, error) {
+	return ytdlpListLimited(ytdlp, url, limit, 3, 6*time.Minute)
+}
+
+func ytdlpListLimited(ytdlp, url string, limit, attempts int, timeout time.Duration) ([]c14Video, error) {
 	args := []string{"--flat-playlist", "--no-warnings", "--no-progress",
 		"--print", "%(id)s|%(title)s"}
 	args = append(args, ytFastFlags()...)
@@ -588,8 +615,8 @@ func ytdlpList(ytdlp, url string, limit int) ([]c14Video, error) {
 	// ניסיונות. כישלון מחזיר גם stdout וגם stderr, כדי שהשגיאה האמיתית תירשם בלוג.
 	var out string
 	var lastErr error
-	for try := 1; try <= 3; try++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	for try := 1; try <= attempts; try++ {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		cmd := exec.CommandContext(ctx, ytdlp, args...)
 		cmd.Env = utf8Env() // כותרות עברית ב-UTF-8, לא בקידוד החלון
 		var outBuf, errBuf strings.Builder
@@ -610,7 +637,7 @@ func ytdlpList(ytdlp, url string, limit int) ([]c14Video, error) {
 		}
 		lastErr = fmt.Errorf("ניסיון %d: %v: %.300s", try, err, tail)
 		log.Printf("הערה: yt-dlp נכשל בקריאת הרשימה — %v", lastErr)
-		if try < 3 {
+		if try < attempts {
 			time.Sleep(10 * time.Second)
 		}
 	}
