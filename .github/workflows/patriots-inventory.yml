@@ -1,0 +1,76 @@
+name: Verify episode file durations (read only)
+on:
+  push:
+    branches: [diagnostics/patriots-metadata-dec26]
+    paths: [.github/workflows/patriots-inventory.yml]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Compare episode index and WAV file metadata
+        env:
+          YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request as req, urllib.parse, json, re, datetime
+          class NoRedirect(req.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          def get(method, **data):
+              r=req.Request('https://www.call2all.co.il/ym/api/'+method, data=urllib.parse.urlencode(data).encode(), headers={'Authorization':os.environ['YEMOT_API_KEY'].strip()})
+              with req.build_opener(NoRedirect()).open(r,timeout=20) as resp:
+                  d=json.load(resp)
+              if d.get('responseStatus')!='OK': raise SystemExit("read unavailable")
+              return d
+          path='ivr2:/3/3'
+          files=get('GetIVR2Dir',path=path)['files']
+          txt=get('GetTextFile',what=path+'/podcast.txt')['contents']
+          for row in txt.splitlines():
+              if not re.fullmatch(r'p [0-9a-f]{16} [0-9]{1,5} [0-9]{10} 3',row.strip()): continue
+              _,_,b,t,_=row.split()
+              day=datetime.datetime.fromtimestamp(int(t),datetime.timezone.utc).date().isoformat()
+              file=next((f for f in files if f.get('name','').lower()==f'{int(b):05d}.wav'),{})
+              dur=str(file.get('duration',''))
+              print('inventory',day,int(file.get('size') or 0),dur if re.fullmatch(r'[0-9.:]+',dur) else 'unknown', 'seconds',int(file.get('durationSeconds') or 0))
+          PY
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Inspect public metadata only (no checkout, cookies, media or line access)
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/meta"
+          source "$RUNNER_TEMP/meta/bin/activate"
+          python -m pip install -q --only-binary=:all: "yt-dlp[default]"
+          yt-dlp --version
+          node --version
+          python - <<'PY'
+          import re, subprocess, json
+          def query(target, flat=True):
+              cmd = ["yt-dlp", "--ignore-config", "--simulate", "--skip-download",
+                     "--no-check-formats", "--socket-timeout", "10", "--retries", "0",
+                     "--extractor-retries", "0", "--no-cache-dir", "--js-runtimes", "node",
+                     "--dump-json"]
+              cmd += ["--flat-playlist", "--playlist-end", "35"] if flat else ["--no-playlist"]
+              try:
+                  proc = subprocess.run(cmd+[target], capture_output=True, text=True, timeout=42)
+              except subprocess.TimeoutExpired:
+                  return [], "timeout"
+              if proc.returncode:
+                  err = proc.stderr.lower()
+                  for label in ("sign in", "only images", "requested format", "http error 429", "not available", "unsupported url", "timed out"):
+                      if label in err:
+                          return [], label
+                  return [], "error"
+              return [json.loads(row) for row in proc.stdout.splitlines() if row], "ok"
+
+          rows, status = query("https://www.youtube.com/watch?v=BVnV6NnbgFY", False)
+          print("public-check", status, sum(1 for r in rows for f in r.get('formats',[]) if f.get('acodec') not in (None,'none')))
+          rows,status=query("https://www.youtube.com/@c14news/videos")
+          print("source-metadata",status,len(rows))
+          for r in rows:
+              if r.get('id')=='BqKbUgiNC4I':
+                  print('verified-fields', [k for k in ['channel','channel_id','uploader_id','duration','id','title','live_status','timestamp'] if r.get(k) is not None])
+          PY
