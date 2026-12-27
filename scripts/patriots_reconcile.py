@@ -171,7 +171,11 @@ def classify(row, source):
     delta = row["seconds"] - source["seconds"]
     if abs(delta) <= 5:
         return "matches"
-    if row["minutes"] == RECORDING and delta >= 90 and 5100 <= row["seconds"] <= 8100:
+    # A corrected DVR file runs for the configured window, even when
+    # the published edit is only a minute shorter (26 Dec: 91:58).
+    timed_dvr = abs(row["seconds"] - RECORDING * 60) <= 2 and delta >= 30
+    legacy = delta >= 90 and 5100 <= row["seconds"] <= 8100
+    if row["minutes"] == RECORDING and (timed_dvr or legacy):
         return "recording"
     return "mismatch"
 

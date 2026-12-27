@@ -14,7 +14,7 @@ package main
 //     כדי לדעת שהתוכנית שודרה ובאיזה תאריך — מחפשים "התוכנית המלאה" עם תאריך
 //     בכותרת. ביום שאין תוכנית (שישי) — אין סרטון, ואין פרק.
 //  2. הקול של השידור עצמו (start עד start+len, שעון ישראל) יורד מהשידור החי
-//     קטע-קטע (fragment.ts של 4 שניות, רק הקול), מודבק, ועולה לשלוחה כפרק —
+//     קטע-קטע (בקשה כל 4 שניות, רק הקול), מודבק, ועולה לשלוחה כפרק —
 //     באותו מסלול כמו כל פרק פודקאסט (audio.go).
 //
 // פרמטרים בקישור: start — שעת תחילת השידור (ברירת מחדל 21:00); len — אורך
@@ -51,7 +51,7 @@ const (
 	c14Scheme = "c14://"
 	c14DVRMax = 42 * time.Hour   // עומק חלון החזרה שסומכים עליו (נבדק: יומיים)
 	c14Epoch  = 978307200        // זמני הקטעים ב-CDN נספרים מ-1.1.2001 (אלפיות שנייה)
-	c14Frag   = 4                // אורך קטע בשניות
+	c14Frag   = 4                // מרווח הבקשות בשניות
 	c14Total  = 45 * time.Minute // מגבלת זמן להורדת תוכנית שלמה
 	c14Full   = "התוכנית המלאה"  // הסימן בכותרת ביוטיוב שזו תוכנית שלמה
 )
@@ -450,6 +450,7 @@ func downloadC14DVR(src, path string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), c14Total)
 	defer cancel()
 	const workers = 4
+	var join dvrJoin
 	missed := 0
 	for i := 0; i < len(frags); i += workers {
 		batch := frags[i:min(i+workers, len(frags))]
@@ -476,13 +477,15 @@ func downloadC14DVR(src, path string) error {
 				}
 				continue
 			}
-			if _, err := w.Write(data[k]); err != nil {
-				return err
+			offset := (batch[k] - frags[0]) * (dvrClock / 1000)
+			if err := join.appendTo(w, data[k], offset, (endUnix-startUnix)*dvrClock); err != nil {
+				return &retryLaterError{fmt.Errorf("קטע שידור %d: %w", i+k, err)}
 			}
 		}
 	}
+	log.Printf("הקלטת ערוץ 14: %d בקשות, הוסרו %d יחידות קול חופפות או מעבר לסיום", len(frags), join.skipped)
 	if missed > 0 {
-		log.Printf("הערה: בהקלטה מהשידור של ערוץ 14 חסרים %d קטעים של %d שניות — ההקלטה עלתה בלעדיהם.", missed, c14Frag)
+		log.Printf("הערה: בהקלטה מהשידור של ערוץ 14 חסרים %d קטעים של %d שניות — אורך ההקלטה ייבדק לפני העלאה.", missed, c14Frag)
 	}
 	return nil
 }
