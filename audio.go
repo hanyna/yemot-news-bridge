@@ -489,6 +489,11 @@ func runAudioJob(cfg *config, j *audioJob) error {
 		}
 		return err
 	}
+	if j.kind == "p" && isC14DVR(j.src) {
+		if err := checkDVRLength(j.src, ffprobeSeconds(out)); err != nil {
+			return err
+		}
+	}
 	data, err := os.ReadFile(out)
 	if err != nil {
 		return err

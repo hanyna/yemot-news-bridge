@@ -1,0 +1,32 @@
+name: DVR regression
+on:
+  push:
+    branches: [fix/dvr-repeats-20261227]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*.go
+            /go.mod
+            /scripts/*.py
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.22'
+          cache: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+      - run: python3 -m unittest discover -s scripts
+      - run: |
+          gofmt -d dvr_join*.go c14*.go audio.go
+          go build -o "$RUNNER_TEMP/bridge" .
+          go vet ./...
+          go test -race -count=1 -v -run 'Test(DownloadC14DVR|ParseC14|C14|FetchC14|DVR|FeedKeyC14)' ./...

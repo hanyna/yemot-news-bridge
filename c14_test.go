@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -195,10 +196,10 @@ func TestFetchC14Dedup(t *testing.T) {
 }
 
 func TestDownloadC14DVR(t *testing.T) {
-	var hits int
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
-		w.Write([]byte("TS" + r.URL.Query().Get("startTime")))
+		hits.Add(1)
+		w.Write(mockDVRPacket(r.URL.Query().Get("startTime")))
 	}))
 	defer srv.Close()
 	oldStream, oldClient := c14Stream, mediaClient
@@ -217,27 +218,29 @@ func TestDownloadC14DVR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hits != 3 {
-		t.Errorf("מספר הורדות=%d, ציפיתי 3", hits)
+	if len(data) != 3*dvrPacket {
+		t.Fatalf("unexpected size: %d", len(data))
+	}
+	if hits.Load() != 3 {
+		t.Errorf("מספר הורדות=%d, ציפיתי 3", hits.Load())
 	}
 	// כל קטע הוא "TS<ms>" — שלושתם צריכים להיות בקובץ, לפי הסדר.
 	for _, ms := range []int64{1000000, 1004000, 1008000} {
-		if !bytes.Contains(data, []byte(fmt.Sprintf("TS%d", ms))) {
-			t.Errorf("חסר קטע %d בקובץ: %q", ms, data)
+		if !bytes.HasPrefix(data[20:], []byte(fmt.Sprintf("TS%d", ms))) {
+			t.Fatalf("חסר קטע %d בקובץ: %q", ms, data)
 		}
+		data = data[dvrPacket:]
 	}
 }
 
 func TestDownloadC14DVRTolerateMissing(t *testing.T) {
 	// קטע אחד מתוך הרבה נכשל — ההקלטה עדיין מצליחה.
-	var n int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n++
 		if r.URL.Query().Get("startTime") == "1004000" {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		w.Write([]byte("X"))
+		w.Write(mockDVRPacket(r.URL.Query().Get("startTime")))
 	}))
 	defer srv.Close()
 	oldStream, oldClient := c14Stream, mediaClient

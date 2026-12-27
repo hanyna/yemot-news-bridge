@@ -24,6 +24,15 @@ def listing():
 
 
 class Inventory(unittest.TestCase):
+    def test_repaired_dvr(self):
+        row = dict(ROW, seconds=5580.0)
+        edited = dict(SRC, seconds=5518)
+        self.assertEqual(r.classify(row, edited), "recording")
+        self.assertEqual(r.classify(dict(row, minutes=92), edited), "mismatch")
+        self.assertEqual(r.classify(dict(row, seconds=5560), edited), "mismatch")
+        self.assertEqual(r.classify(row, dict(SRC, seconds=5581)), "matches")
+        self.assertEqual(r.classify(row, dict(SRC, seconds=5600)), "mismatch")
+
     def test_date_in_official_order(self):
         self.assertEqual(r.match(listing(), date.fromisoformat(DAY)), SRC)
         self.assertEqual(r.match(listing(), date(2026, 12, 23))["seconds"], 4783)
