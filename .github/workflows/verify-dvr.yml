@@ -1,0 +1,64 @@
+name: Diagnose DVR timing (read only)
+on:
+  push:
+    branches: [verify/dvr-timing-dec26]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Inspect timestamps from transport headers only
+        run: |
+          python3 - <<'PY'
+          import urllib.request,datetime
+          epoch=int(datetime.datetime.fromisoformat("2026-12-26T21:00:00+02:00").timestamp())-978307200
+          for off in (0,1,2,3,4,5,6,8,10,12,16,20,24,28,32,36,40,44,48,52):
+              try:
+                  u="https://r.il.cdn-redge.media/livehls/oil/ch14/live/ch14/live.livx/fragment.ts?audioId=1&startTime="+str((epoch+off)*1000)
+                  with urllib.request.urlopen(urllib.request.Request(u,headers={'Range':'bytes=0-1127'}),timeout=8) as h:
+                      buf=h.read(1128)
+                      pts=None
+                      for i in range(0,len(buf)-187,188):
+                          b=buf[i:i+188]
+                          if b[0]!=71 or not b[1]&64:continue
+                          j=4+(b[4]+1 if b[3]&32 else 0)
+                          if b[j:j+3]!=b'\0\0\1' or j+14>188:continue
+                          t=b[j+9:j+14]
+                          pts=((t[0]>>1&7)<<30)|(t[1]<<22)|((t[2]>>1)<<15)|(t[3]<<7)|(t[4]>>1)
+                          break
+                      print("DVR",off,h.status,pts,h.getheader('Content-Range'),h.getheader('Content-Length'))
+              except Exception as e:
+                  print("DVR",off,type(e).__name__,getattr(e,'code',0))
+                  break
+          PY
+      - name: Check existing line WAV for repeated speech windows in memory
+        env:
+          YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
+        run: |
+          cd scripts
+          python3 - <<'PY'
+          import patriots_reconcile as p,io,wave,array,math,statistics
+          from collections import Counter
+          row=p.snapshot("2026-12-26")["2026-12-26"]
+          data,_=p.backup(row)
+          wav=wave.open(io.BytesIO(data),"rb")
+          print("METRIC",wav.getframerate(),wav.getnframes(),wav.getsampwidth(),wav.getnchannels())
+          assert wav.getframerate()==8000 and wav.getsampwidth()==2 and wav.getnchannels()==1
+          sig=array.array("h",wav.readframes(wav.getnframes()))
+          hist=Counter()
+          for pos in range(9000,len(sig)-50000,4080):
+              ref=sig[pos:pos+3000:25]
+              energy=sum(x*x for x in ref)
+              if energy < 120*50*50: continue
+              for shift in (39936,40192,40277,40278,40279,40280,40320,40448,40448+256,40960):
+                  z=sig[pos+shift:pos+shift+3000:25]
+                  if sum(x*y for x,y in zip(ref,z))>0.90*math.sqrt(energy*sum(y*y for y in z)):
+                      hist[shift]+=1
+          print("METRIC repeated windows",hist.most_common(8))
+          PY
