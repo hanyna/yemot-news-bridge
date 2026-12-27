@@ -13,30 +13,6 @@ jobs:
         with:
           sparse-checkout: scripts
           persist-credentials: false
-      - name: Inspect timestamps from transport headers only
-        run: |
-          python3 - <<'PY'
-          import urllib.request,datetime
-          epoch=int(datetime.datetime.fromisoformat("2026-12-26T21:00:00+02:00").timestamp())-978307200
-          for off in (0,4,8,12,1800,3600,5576):
-              try:
-                  u="https://r.il.cdn-redge.media/livehls/oil/ch14/live/ch14/live.livx/fragment.ts?audioId=1&startTime="+str((epoch+off)*1000)
-                  with urllib.request.urlopen(urllib.request.Request(u,headers={'Range':'bytes=0-9400'}),timeout=8) as h:
-                      buf=h.read(9400)
-                      pts=None; meta=[]
-                      for i in range(0,len(buf)-187,188):
-                          b=buf[i:i+188]
-                          if b[0]!=71 or not b[1]&64:continue
-                          j=4+(b[4]+1 if b[3]&32 else 0)
-                          if b[j:j+3]!=b'\0\0\1' or j+14>188:continue
-                          t=b[j+9:j+14]
-                          pts=((t[0]>>1&7)<<30)|(t[1]<<22)|((t[2]>>1)<<15)|(t[3]<<7)|(t[4]>>1)
-                          meta.append((pts,b[j+3],(b[j+4]<<8)+b[j+5]))
-                      print('DVR',off,len(meta),meta[:5])
-              except Exception as e:
-                  print("DVR",off,type(e).__name__,getattr(e,'code',0))
-                  break
-          PY
       - name: Check existing line WAV for repeated speech windows in memory
         env:
           YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
@@ -51,25 +27,50 @@ jobs:
           print("METRIC",wav.getframerate(),wav.getnframes(),wav.getsampwidth(),wav.getnchannels())
           assert wav.getframerate()==8000 and wav.getsampwidth()==2 and wav.getnchannels()==1
           sig=array.array("h",wav.readframes(wav.getnframes()))
-          block=lambda n: round(n*236*512/3)
-          def corr(pos,shift):
-              ref=sig[pos:pos+5000:16]
-              z=sig[pos-shift:pos-shift+5000:16]
-              energy=sum(x*x for x in ref)
-              return sum(x*y for x,y in zip(ref,z))/math.sqrt(energy*sum(y*y for y in z)+1) if energy>len(ref)*2500 else -1
-          cleaned=array.array("h")
-          before=after=usable=0
+          assert len(sig)==56186880 and row["base"]==10132 and row["minutes"]==93 and row["ready"]
+          assert p.snapshot("2026-12-26")["2026-12-26"]==row
+          def start(n):
+              return round(n*236*512/3)
+          def cut(n):
+              return 32000*n+85*(n%2)
+          def corr(a,b):
+              denom=math.sqrt(sum(x*x for x in a)*sum(x*x for x in b))
+              if denom<2500*len(a): return None
+              return sum(x*y for x,y in zip(a,b))/denom
+          def check(signal,at):
+              tested=matched=0
+              for n in range(1,1395):
+                  k=at(n)+1300
+                  r=[corr(signal[k:k+5000:16],signal[k-d:k-d+5000:16]) for d in (8192,8362,8363)]
+                  r=[v for v in r if v!=None]
+                  if r:
+                      tested+=1
+                      matched+=max(r)>.8
+              return tested,matched
+          before=check(sig,start)
+          print("METRIC before",before)
+          assert 1380<=before[0]==before[1]
+          cleaned=array.array("h",sig[:32000*1395])
           for n in range(1395):
-              start=block(n)
-              length=32000+(85 if n%2==0 else -85) if n<1394 else 32000
-              cleaned.extend(sig[start:start+length])
-              if not n:continue
-              peak=max(corr(start+1300,k) for k in (8192,8362,8363))
-              before+=peak>.8
-              usable+=peak>=0
-          print('METRIC overlap before',before,usable,'duration',len(sig)/8000)
-          sig=cleaned
-          for n in range(1,1395):
-              after+=max(corr(n*32000+1300,k) for k in (8192,8362,8363))>.8
-          print('METRIC overlap after',after,'duration',len(sig)/8000)
+              a,b=cut(n),min(cut(n+1),len(cleaned))
+              j=start(n)
+              cleaned[a:b]=sig[j:j+b-a]
+              if n:
+                  # Blend 100ms near the centre of the verified overlap, away from codec edges.
+                  k=start(n-1)+cut(n)-cut(n-1)
+                  cleaned[a:a+3600]=sig[k:k+3600]
+                  for x in range(800):
+                      cleaned[a+3600+x]=round(((800-x)*sig[k+3600+x]+x*sig[j+3600+x])/800)
+          after=check(cleaned,cut)
+          print("METRIC after",after)
+          assert after[0]>1370 and after[1]==0
+          assert len(cleaned)==44640000
+          f=io.BytesIO()
+          with wave.open(f,"wb") as out:
+              out.setparams(wav.getparams())
+              out.writeframes(cleaned.tobytes())
+          result=f.getvalue()
+          with wave.open(io.BytesIO(result),"rb") as final:
+              assert final.getnframes()==44640000 and final.getframerate()==8000
+          print("METRIC PCM seconds",len(cleaned)/8000,"bytes",len(result))
           PY
