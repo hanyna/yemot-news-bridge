@@ -155,7 +155,10 @@ func (y *yemot) uploadProbe() error {
 	// Keep the HTTP status for diagnostics, including HTML errors from a proxy.
 	var r yemotResp
 	if err := json.Unmarshal(body, &r); err != nil {
-		return fmt.Errorf("תגובה לא צפויה מימות המשיח (UploadFile): %.200s", strings.TrimSpace(string(body)))
+		return fmt.Errorf("תגובה לא צפויה מימות המשיח (UploadFile) HTTP %d", resp.StatusCode)
+	}
+	if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 429 || resp.StatusCode >= 500 {
+		return fmt.Errorf("בדיקת הרשאת העלאה HTTP %d", resp.StatusCode)
 	}
 	if strings.Contains(r.ResponseStatus+" "+r.Message, "ACL") {
 		return &aclError{fmt.Errorf("שגיאה מימות המשיח ב-UploadFile (%s): %s", r.ResponseStatus, r.Message)}
@@ -277,7 +280,7 @@ func (y *yemot) dir(ext string) (dirInfo, error) {
 		Ini    json.RawMessage `json:"ini"`
 	}
 	if err := json.Unmarshal(body, &d); err != nil {
-		return dirInfo{}, fmt.Errorf("תגובה לא צפויה מ-GetIVR2Dir: %.200s", strings.TrimSpace(string(body)))
+		return dirInfo{}, fmt.Errorf("תגובה לא צפויה מ-GetIVR2Dir")
 	}
 	info := dirInfo{Exists: true, Ini: map[string]string{}}
 	var ini map[string]any // שלוחה בלי הגדרות יכולה לחזור כ-[] ולא כ-{} — אז פשוט מדלגים

@@ -82,6 +82,10 @@ def summarize(rows, now, incomplete=False):
         report.append("⚠️ אין דוח מצב עדכני בחצי השעה האחרונה.")
     else:
         report.append(f"עדכון אחרון בשעה {current[1].astimezone(IL):%H:%M}.")
+        cycles = current[2].get("cycles")
+        failed = current[2].get("failed_cycles")
+        if type(cycles) == int and type(failed) == int and 0 <= failed <= cycles:
+            report.append(f"בבדיקת המצב האחרונה נרשמו {cycles} סבבים בריצה הנוכחית, מהם {failed} נכשלו.")
         waiting = current[2].get("verifying")
         if type(waiting) == int and waiting > 0:
             report.append(f"כרגע ממתינים לאימות {waiting} קבצים.")

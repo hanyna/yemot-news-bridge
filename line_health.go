@@ -175,7 +175,10 @@ func checkLineFile(files map[string]lineFile, item lineProbe) string {
 	}
 	secs, err := f.Duration.Float64()
 	size, sizeErr := strconv.ParseInt(f.Size.String(), 10, 64)
-	if err != nil || sizeErr != nil || secs <= 0 || size <= 44 || math.Abs(float64(size)-secs*16000) > 4096 {
+	if err != nil || sizeErr != nil {
+		return "other"
+	}
+	if secs <= 0 || size <= 44 || math.Abs(float64(size)-secs*16000) > 4096 {
 		return "invalid"
 	}
 	if item.seconds > 0 && math.Abs(secs-float64(item.seconds)) > 3 {
@@ -205,7 +208,7 @@ func (r *statusReport) verifyBatch(y *yemot, items []lineProbe) []lineProbe {
 					continue
 				}
 				state = "unknown"
-				if err == nil {
+				if err == nil && reason != "other" {
 					state = "final"
 				}
 			}

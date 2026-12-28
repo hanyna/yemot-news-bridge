@@ -104,7 +104,7 @@ func TestLineHealthHTTP(t *testing.T) {
 	defer func() { yemotBase = prev }()
 	y := &yemot{client: server.Client()}
 	_, err := y.lineFiles("1")
-	for _, failure := range []error{err, y.uploadFile("1", "file.wav", "file.wav", []byte("test"), false)} {
+	for _, failure := range []error{err, y.uploadProbe(), y.uploadFile("1", "file.wav", "file.wav", []byte("test"), false)} {
 		if failure == nil || healthReason(failure) != "denied" || strings.Contains(failure.Error(), "sensitive") {
 			t.Fatal(failure)
 		}
