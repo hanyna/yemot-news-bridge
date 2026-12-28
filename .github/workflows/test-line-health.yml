@@ -1,0 +1,29 @@
+name: General line diagnostics tests
+on:
+  push:
+    branches: [fix/line-health-dec28]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*.go
+            /go.mod
+            /scripts/*.py
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.22'
+          cache: false
+      - run: python3 -m unittest discover -s scripts
+      - run: |
+          gofmt -d line_health*.go status.go audio.go
+          go vet ./...
+          go build -o "$RUNNER_TEMP/bridge" .
+          go test -race -count=1 -v -run 'Test(LineHealth|Status|WatchedSince|Audio|Upload|Yemot|Podcast)' ./...

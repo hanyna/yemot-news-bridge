@@ -99,6 +99,9 @@ type problem struct {
 }
 
 type statusReport struct {
+	health   map[string]map[string]int
+	probes   chan lineProbe
+	verifying int
 	mu       sync.Mutex
 	token    string
 	repo     string
@@ -188,7 +191,7 @@ func (r *statusReport) measure(line string) {
 
 func (r *statusReport) note(line string) {
 	line = stripLogDate(line)
-	line = strings.ReplaceAll(line, r.token, "***")
+	line = scrubLine(line, r.token)
 	if len([]rune(line)) > 300 {
 		line = string([]rune(line)[:300]) + "…"
 	}
@@ -380,7 +383,7 @@ func (r *statusReport) render(final, patriots string) string {
 			}
 			return r.lastOK.UTC().Format(time.RFC3339)
 		}(),
-		"final": final, "quality": r.quality,
+		"final": final, "quality": r.quality, "health": r.health, "verifying": r.verifying,
 		"latency": map[string]any{"messages": r.latN, "avg_sec": r.latAvg().Seconds(), "max_sec": r.latMax.Seconds(), "over_5min": r.latSlow},
 	}
 	if patriots != "" && json.Valid([]byte(patriots)) {
@@ -402,9 +405,10 @@ func (r *statusReport) render(final, patriots string) string {
 	fmt.Fprintf(&b, "- הפעלה: %s, התחילה %s\n", run, t(r.started))
 	fmt.Fprintf(&b, "- סבבים: %d, מהם נכשלו %d (כרגע %d ברצף). סבב מוצלח אחרון: %s\n", r.cycles, r.failed, r.streak, t(r.lastOK))
 	fmt.Fprintf(&b, "- שורות בעיה בלוג: %d\n\n", r.total)
+	r.renderHealth(&b)
 	r.renderQuality(&b)
 	if len(r.problems) == 0 {
-		b.WriteString("אין בעיות בהפעלה הזו.\n")
+		b.WriteString("לא זוהו שורות שגיאה נוספות ביומן.\n")
 		return b.String()
 	}
 	ps := make([]*problem, 0, len(r.problems))
