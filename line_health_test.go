@@ -93,3 +93,20 @@ func TestLineHealthReadFailure(t *testing.T) {
 		t.Fatal(r.health)
 	}
 }
+
+func TestLineHealthHTTP(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		http.Error(w, "sensitive response", http.StatusForbidden)
+	}))
+	defer server.Close()
+	prev := yemotBase
+	yemotBase = server.URL + "/"
+	defer func() { yemotBase = prev }()
+	y := &yemot{client: server.Client()}
+	_, err := y.lineFiles("1")
+	for _, failure := range []error{err, y.uploadFile("1", "file.wav", "file.wav", []byte("test"), false)} {
+		if failure == nil || healthReason(failure) != "denied" || strings.Contains(failure.Error(), "sensitive") {
+			t.Fatal(failure)
+		}
+	}
+}

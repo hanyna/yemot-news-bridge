@@ -1,0 +1,28 @@
+name: Line health report
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/line-health.yml"
+      - "scripts/line_health.py"
+      - "scripts/test_line_health.py"
+      - "line_health*.go"
+permissions:
+  contents: read
+  issues: read
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Offline checks
+        run: python3 -m unittest discover -s scripts
+      - name: Read-only summary
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/line_health.py

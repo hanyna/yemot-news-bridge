@@ -23,6 +23,7 @@ meta.patriots, ושולחת SMS דרך ימות המשיח (SendSms) — רק א
 הרצה ידנית (workflow_dispatch) עם test=1 — שולחת SMS בדיקה מיד, בלי קשר למצב.
 """
 import json
+import line_health
 import os
 import re
 import sys
@@ -127,9 +128,9 @@ def send_sms(message):
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", "replace") or f"HTTP {e.code}"
     except Exception as e:  # noqa: BLE001
-        print("שגיאת רשת בשליחת SMS:", e)
+        print("שגיאת רשת בשליחת SMS", type(e).__name__)
         return False, str(e)
-    print("תגובת ימות ל-SendSms:", mask(body))
+
     try:
         resp = json.loads(body)
         ok = str(resp.get("responseStatus", "")).upper() == "OK"
@@ -190,6 +191,9 @@ def main():
     except (OSError, ValueError):
         issue = None
     meta = meta_of(issue)
+    health_alert = ""
+    if scheduled and os.getenv("LINE_HEALTH") == "1":
+        health_alert = line_health.daily_report(issue, now, gh, REPO)
     reasons = []
     p = (meta or {}).get("patriots")
     if review:
@@ -225,15 +229,21 @@ def main():
                     reasons.append(failure_message(failed, errors))
             else:
                 print("בדוח הריצה לא נרשם כשל בהחלפה.")
-    if not reasons:
+    if not reasons and not health_alert:
         print("אין התראה לשליחה.")
         return
 
     msg = "הקו — עדכון הפטריוטים: " + " ".join(reasons) + " בדקו את דוח מצב הקו."
+    if health_alert:
+        msg = (msg + " " if reasons else "") + health_alert
+    if os.getenv("LINE_HEALTH") == "1":
+        if not scheduled or not line_health.first_schedule_today(gh, REPO, now):
+            print("הבדיקה הסתיימה ללא שליחה נוספת.")
+            return
     print("סיבות להתראה:", msg)
     ok, _ = send_sms(msg)
     if not ok:
-        print("שליחת ה-SMS נכשלה — ראו את התגובה למעלה.", file=sys.stderr)
+        print("לא התקבל אישור שליחה. לא יישלח מסרון נוסף אוטומטית היום.", file=sys.stderr)
         sys.exit(1)
     print("נשלח SMS.")
 

@@ -51,12 +51,13 @@ func (y *yemot) post(method string, form url.Values) ([]byte, *yemotResp, error)
 	if err != nil {
 		return nil, nil, err
 	}
+	// Keep the HTTP status for diagnostics, including HTML errors from a proxy.
 	var r yemotResp
 	if err := json.Unmarshal(body, &r); err != nil {
-		return body, nil, fmt.Errorf("תגובה לא צפויה מימות המשיח (%s): %.200s", method, strings.TrimSpace(string(body)))
+		return body, nil, fmt.Errorf("תגובה לא צפויה מימות המשיח (%s) HTTP %d", method, resp.StatusCode)
 	}
-	if r.ResponseStatus != "OK" {
-		return body, &r, fmt.Errorf("שגיאה מימות המשיח ב-%s (%s): %s", method, r.ResponseStatus, r.Message)
+	if r.ResponseStatus != "OK" || resp.StatusCode/100 != 2 {
+		return body, &r, fmt.Errorf("שגיאה מימות המשיח ב-%s (%s) HTTP %d: %s", method, r.ResponseStatus, resp.StatusCode, r.Message)
 	}
 	return body, &r, nil
 }
@@ -115,12 +116,13 @@ func (y *yemot) uploadFile(ext, name, filename string, data []byte, convert bool
 	if err != nil {
 		return err
 	}
+	// Keep the HTTP status for diagnostics, including HTML errors from a proxy.
 	var r yemotResp
 	if err := json.Unmarshal(body, &r); err != nil {
-		return fmt.Errorf("תגובה לא צפויה מימות המשיח (UploadFile): %.200s", strings.TrimSpace(string(body)))
+		return fmt.Errorf("תגובה לא צפויה מימות המשיח (UploadFile) HTTP %d", resp.StatusCode)
 	}
-	if r.ResponseStatus != "OK" {
-		return fmt.Errorf("שגיאה מימות המשיח ב-UploadFile (%s): %s", r.ResponseStatus, r.Message)
+	if r.ResponseStatus != "OK" || resp.StatusCode/100 != 2 {
+		return fmt.Errorf("שגיאה מימות המשיח ב-UploadFile (%s) HTTP %d: %s", r.ResponseStatus, resp.StatusCode, r.Message)
 	}
 	return nil
 }
@@ -150,6 +152,7 @@ func (y *yemot) uploadProbe() error {
 	if err != nil {
 		return err
 	}
+	// Keep the HTTP status for diagnostics, including HTML errors from a proxy.
 	var r yemotResp
 	if err := json.Unmarshal(body, &r); err != nil {
 		return fmt.Errorf("תגובה לא צפויה מימות המשיח (UploadFile): %.200s", strings.TrimSpace(string(body)))

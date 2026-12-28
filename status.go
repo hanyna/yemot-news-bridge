@@ -99,9 +99,10 @@ type problem struct {
 }
 
 type statusReport struct {
-	health   map[string]map[string]int
-	probes   chan lineProbe
+	health    map[string]map[string]int
+	probes    chan lineProbe
 	verifying int
+
 	mu       sync.Mutex
 	token    string
 	repo     string

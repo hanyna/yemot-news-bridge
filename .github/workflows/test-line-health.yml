@@ -4,6 +4,8 @@ on:
     branches: [fix/line-health-dec28]
 permissions:
   contents: read
+  issues: read
+  actions: read
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -23,7 +25,25 @@ jobs:
           cache: false
       - run: python3 -m unittest discover -s scripts
       - run: |
-          gofmt -d line_health*.go status.go audio.go
+          gofmt -d line_health*.go status.go audio.go yemot.go
+          test -z "$(gofmt -l line_health*.go status.go audio.go yemot.go)"
           go vet ./...
           go build -o "$RUNNER_TEMP/bridge" .
           go test -race -count=1 -v -run 'Test(LineHealth|Status|WatchedSince|Audio|Upload|Yemot|Podcast)' ./...
+      - name: Smoke check, read-only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/line_health.py
+          cd scripts
+          python3 - <<'PY'
+          import line_health as h
+          import daily_check as d
+          import os
+          from datetime import datetime, timezone
+          def read(path):
+              data = d.api("GET", path)
+              print("HEALTH API", type(data).__name__)
+              return data
+          print("HEALTH schedule visibility", h.first_schedule_today(read,d.REPO,datetime.now(timezone.utc)))
+          PY

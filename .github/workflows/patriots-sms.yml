@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts
       - name: Offline regression tests (no credentials)
-        run: python3 -m unittest discover -s scripts -p 'test_patriots*.py' -v
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Read actual WAV durations and announcements
         env:
           YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
@@ -79,6 +79,7 @@ jobs:
     permissions:
       contents: read
       issues: read
+      actions: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -91,6 +92,7 @@ jobs:
           YEMOT_SMS_TOKEN: ${{ secrets.YEMOT_SMS_TOKEN }}
           SMS_TO: ${{ secrets.SMS_TO }}
           SMS_FROM: ${{ secrets.SMS_FROM }}
+          LINE_HEALTH: '1'
           SMS_TEST: ${{ github.event.inputs.test }}
           PATRIOTS_PENDING: ${{ needs.reconcile.outputs.pending }}
           PATRIOTS_RESTORED: ${{ needs.reconcile.outputs.restored }}
