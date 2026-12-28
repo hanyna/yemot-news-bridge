@@ -61,6 +61,7 @@ type audioTarget struct {
 }
 
 type audioJob struct {
+	stage     string
 	key       string // ערוץ/מזהה
 	kind      string // "v" סרטון, "o" הודעה קולית
 	src       string // הודעה קולית: כתובת הקובץ
@@ -220,6 +221,7 @@ func (w *audioWorker) step(cfg *config, inline bool) bool {
 		w.mu.Lock()
 		j.running, w.pausedTil = false, time.Now().Add(time.Hour)
 		w.mu.Unlock()
+		lineStatus.healthEvent("convert", "missing", "retry")
 		w.warnOnce("ffmpeg", "הערה: ffmpeg לא מותקן — הקול של סרטונים והודעות קוליות לא יועלה (ההקראות עצמן כן).")
 		return false
 	}
@@ -231,6 +233,9 @@ func (w *audioWorker) step(cfg *config, inline bool) bool {
 		err := cfg.y.uploadProbe()
 		var aclErr *aclError
 		isACL := errors.As(err, &aclErr)
+		if err != nil {
+			lineStatus.healthEvent("access", healthReason(err), "retry")
+		}
 		w.mu.Lock()
 		j.running = false
 		switch {
@@ -286,7 +291,20 @@ func (w *audioWorker) step(cfg *config, inline bool) bool {
 		j.notBefore = now.Add(wait)
 		note = fmt.Sprintf("הערה: הקול של %s (%s) נכשל (ניסיון %d) — ננסה שוב בעוד %v: %v", job.key, kindName(job.kind), j.tries, wait, err)
 	}
+	exhausted := j.tries >= audioTries
 	w.mu.Unlock()
+	if err != nil {
+		result := "retry"
+		switch {
+		case job.kind == "p" && (exhausted || perm != nil):
+			result = "queued"
+		case perm != nil:
+			result = "skip"
+		case exhausted:
+			result = "final"
+		}
+		lineStatus.healthEvent(job.stage, healthReason(err), result)
+	}
 	if isACL {
 		w.warnOnce("UploadFile", uploadACLNote)
 	}
@@ -474,23 +492,34 @@ type aclError struct{ err error }
 func (e *aclError) Error() string { return e.err.Error() }
 
 func runAudioJob(cfg *config, j *audioJob) error {
+	j.stage = "local"
 	dir, err := os.MkdirTemp("", "yemot-audio-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
 	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "out.mp3")
+	j.stage = "download"
 	if err := downloadMedia(cfg, j, in); err != nil {
 		return err
 	}
+	j.stage = "convert"
 	if err := transcode(in, out, cfg.audioMax, j.kind == "p"); err != nil {
 		if s := err.Error(); strings.Contains(s, "matches no streams") || strings.Contains(s, "does not contain any stream") {
 			return &permanentError{fmt.Errorf("אין קול בקובץ")}
 		}
 		return err
 	}
+	j.stage = "local"
+	seconds := 0
+	if lineStatus != nil || (j.kind == "p" && isC14DVR(j.src)) {
+		seconds = ffprobeSeconds(out)
+		if seconds <= 0 && lineStatus != nil {
+			lineStatus.healthEvent("local", "invalid", "unknown")
+		}
+	}
 	if j.kind == "p" && isC14DVR(j.src) {
-		if err := checkDVRLength(j.src, ffprobeSeconds(out)); err != nil {
+		if err := checkDVRLength(j.src, seconds); err != nil {
 			return err
 		}
 	}
@@ -501,6 +530,7 @@ func runAudioJob(cfg *config, j *audioJob) error {
 	if len(data) == 0 {
 		return &permanentError{fmt.Errorf("הקול יצא ריק")}
 	}
+	j.stage = "upload"
 	for _, t := range j.targets {
 		if err := cfg.y.uploadFile(t.ext, audioFile(t.base), "audio.mp3", data, true); err != nil {
 			if strings.Contains(err.Error(), "ACL") {
@@ -508,6 +538,7 @@ func runAudioJob(cfg *config, j *audioJob) error {
 			}
 			return err
 		}
+		lineStatus.trackUpload(cfg.y, t, seconds)
 	}
 	return nil
 }
