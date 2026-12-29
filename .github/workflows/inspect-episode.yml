@@ -17,5 +17,4 @@ jobs:
         run: |
           go test -run 'TestTimingLive|TestSplitHeader|TestTimingSingleGap|TestTimingReject' -v -count=1 .
           command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg)
-          go test -timeout 18m -run '^TestCheckComplete
- -v -count=1 .
+          go test -timeout 18m -run '^TestCheckComplete$' -v -count=1 .
