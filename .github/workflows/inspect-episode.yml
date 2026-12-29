@@ -8,7 +8,7 @@ jobs:
   inspect:
     if: github.actor_id == '213501294' && github.repository_id == '1375467849'
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 46
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -26,14 +26,14 @@ jobs:
           import patriots_reconcile as p
           import patriots_audit as a
           import time,os,urllib.request,urllib.parse
-          for _ in range(12):
+          for _ in range(39):
               try:
                   req=urllib.request.Request(p.BASE+"GetTextFile",data=urllib.parse.urlencode({"what":"ivr2:/3/patriots-status.json"}).encode(),headers={"Authorization":os.environ['YEMOT_API_KEY'].strip()})
                   with urllib.request.build_opener(a.NoRedirect()).open(req,timeout=15) as response:
                       status=json.loads(json.load(response)['contents'])
-                  if status.get("version")=="v15":break
+                  if status.get("version")=="v16":break
               except Exception:pass
-              time.sleep(25)
+              time.sleep(60)
           idx=a.read_text("podcast.txt")
           rows=p.snapshot()
           files=p.api("GetIVR2Dir", {"path":p.EXT})["files"]
@@ -49,7 +49,7 @@ jobs:
                   return json.loads(json.load(r)["contents"])
           try:
               vm=read_tech('3/patriots-status.json')
-              print("DIAG VM",vm.get("version")=="v15",vm.get("uses_cookies") is True,vm.get("last_run","")[:20],int(vm.get("done",0)),int(vm.get("failed",0)))
+              print("DIAG VM",vm.get("version")=="v16",vm.get("uses_cookies") is True,vm.get("last_run","")[:20],int(vm.get("done",0)),int(vm.get("failed",0)))
               print("DIAG found", '28.12' in vm.get("found",[]),int(vm.get("skipped",0)),"duration",int(vm.get("last_duration_sec") or 0))
               for k,v in vm.get("errors",{}).items():
                   if p.re.fullmatch("[0-9-]{10}",k):

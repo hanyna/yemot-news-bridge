@@ -1,1 +1,1 @@
-Validate the cloud report and current line length after the first round of retries
+Verify the edited episode against the new VM completion report and actual audio duration
