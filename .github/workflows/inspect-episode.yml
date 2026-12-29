@@ -25,20 +25,6 @@ jobs:
           import json
           import patriots_reconcile as p
           import patriots_audit as a
-          import os,urllib.parse,urllib.request
-          def read_tech(path):
-              req=urllib.request.Request(p.BASE+"GetTextFile",data=urllib.parse.urlencode({"what":"ivr2:/"+path}).encode(),headers={"Authorization":os.environ["YEMOT_API_KEY"].strip()})
-              with urllib.request.build_opener(a.NoRedirect()).open(req,timeout=20) as r:
-                  return json.loads(json.load(r)["contents"])
-          import time
-          for i in range(9):
-              try:
-                  data=read_tech("3/patriots-status.json")
-                  row=p.index_rows(a.read_text("podcast.txt")).get("2026-12-28",{})
-                  if data.get('version')=='v15' or row.get("ready"):break
-              except Exception:
-                  pass
-              if i<8:time.sleep(30)
           idx=a.read_text("podcast.txt")
           rows=p.snapshot()
           files=p.api("GetIVR2Dir", {"path":p.EXT})["files"]
@@ -47,6 +33,11 @@ jobs:
               hits=[f for f in files if f.get("name","").lower()==f'{row["base"]:05d}.wav']
               states=[int(l.split()[4]) for l in idx.splitlines() if l.startswith("p ") and l.split()[1]==p.episode_id(d)]
               print("SLOT",d,states,row['ready'],row["seconds"],row["minutes"],len(hits),[(int(f.get("size") or 0),float(f.get("duration") or 0)) for f in hits])
+          import os,urllib.parse,urllib.request
+          def read_tech(path):
+              req=urllib.request.Request(p.BASE+"GetTextFile",data=urllib.parse.urlencode({"what":"ivr2:/"+path}).encode(),headers={"Authorization":os.environ["YEMOT_API_KEY"].strip()})
+              with urllib.request.build_opener(a.NoRedirect()).open(req,timeout=20) as r:
+                  return json.loads(json.load(r)["contents"])
           try:
               vm=read_tech('3/patriots-status.json')
               print("DIAG VM",vm.get("version")=="v15",vm.get("uses_cookies") is True,vm.get("last_run","")[:20],int(vm.get("done",0)),int(vm.get("failed",0)))

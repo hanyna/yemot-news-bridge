@@ -1,1 +1,1 @@
-Watch for a new VM report or a completed upload in the 28 December slot
+Confirm line and cloud state after first full download attempt
