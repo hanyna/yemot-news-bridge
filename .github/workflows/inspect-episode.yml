@@ -41,7 +41,7 @@ jobs:
                   elif head.strip().startswith(b"{"):
                       msg=json.loads(head).get("message","").lower()
                       print("DIAG absent", any(t in msg for t in ("file not found","file does not exist","no such file","קובץ לא נמצא")),r.status)
-          except Exception as e: print("DIAG file",type(e).__name__)
+          except Exception as e: print("DIAG file",type(e).__name__,getattr(e,"code",None))
           import sys,os
           sys.path.insert(0,'../infra')
           import line_ops as op
@@ -49,7 +49,7 @@ jobs:
           try:
               raw=op.line(os.environ['YEMOT_API_KEY'].strip())
               data=json.loads(raw)
-              print('DIAG receipt',parse(raw,52597053960))
+              print('DIAG receipt',parse(raw,52598191341))
               print('DIAG trim',os.environ['YEMOT_API_KEY']!=os.environ['YEMOT_API_KEY'].strip())
           except Exception as e: print('DIAG receipt_error',type(e).__name__)
           PY
