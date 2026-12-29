@@ -1,0 +1,44 @@
+name: Check dated episode without publishing
+on:
+  push:
+    branches: [verify/line-receipt]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.actor_id == '213501294' && github.repository_id == '1375467849'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          sparse-checkout: |
+            scripts
+            infra
+          persist-credentials: false
+      - name: Read slot metadata only
+        env:
+          YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
+        run: |
+          cd scripts
+          python3 - <<'PY'
+          import json
+          import patriots_reconcile as p
+          import patriots_audit as a
+          idx=a.read_text("podcast.txt")
+          rows=p.snapshot()
+          files=p.api("GetIVR2Dir", {"path":p.EXT})["files"]
+          for d,row in rows.items():
+              hits=[f for f in files if f.get("name","").lower()==f'{row["base"]:05d}.wav']
+              states=[int(l.split()[4]) for l in idx.splitlines() if l.startswith("p ") and l.split()[1]==p.episode_id(d)]
+              print("SLOT",d,states,row['ready'],row["seconds"],row["minutes"],len(hits),[(int(f.get("size") or 0),float(f.get("duration") or 0)) for f in hits])
+          import sys,os
+          sys.path.insert(0,'../infra')
+          import line_ops as op
+          from line_receipt import parse
+          try:
+              raw=op.line(os.environ['YEMOT_API_KEY'].strip())
+              data=json.loads(raw)
+              print('DIAG receipt',data.get('id')==52597053960, data.get('result')=='received',bool(parse(raw,52597053960)))
+          except Exception as e: print('DIAG receipt_error',type(e).__name__)
+          PY
