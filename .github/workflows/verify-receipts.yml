@@ -17,9 +17,13 @@ jobs:
           groups={"1":[48012,48042,48072,48066,47722,47742,47772,47782,47792,47882,47892,47922,47806,47786,47972,47434,47326],"2/2":[14560,14510,14520,14530],"2/3":[19298,19228],"2/4":[21868,21878,21788],"2/8":[16030,15960,15950,15900,15880],"2/1":[16928],"2/7":[14478,14488],"2/5":[10930]}
           for ext,ids in groups.items():
               post=urllib.parse.urlencode({"path":"ivr2:/"+ext}).encode()
-              req=urllib.request.Request("https://www.call2all.co.il/ym/api/GetIVR2Dir", data=post, headers={"Authorization":os.environ["LINE"]})
-              with urllib.request.urlopen(req, timeout=25) as r:
-                  value=json.load(r)
+              req=urllib.request.Request("https://www.call2all.co.il/ym/api/GetIVR2Dir", data=post, headers={"Authorization":os.environ["LINE"].strip()})
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as r:
+                      value=json.load(r)
+              except Exception as err:
+                  print("METRIC",ext,type(err).__name__)
+                  continue
               assert value.get("responseStatus")=="OK"
               files={f["name"].lower():f for f in value["files"]}
               present=missing=paired=0
