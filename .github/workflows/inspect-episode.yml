@@ -8,10 +8,14 @@ jobs:
   inspect:
     if: github.actor_id == '213501294' && github.repository_id == '1375467849'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Inspect timestamp continuity, no line credentials
-        run: go test -run '^TestTimingLive$' -v -count=1 .
+        run: |
+          go test -run 'TestTimingLive|TestSplitHeader|TestTimingSingleGap|TestTimingReject' -v -count=1 .
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg)
+          go test -timeout 18m -run '^TestCheckComplete
+ -v -count=1 .
