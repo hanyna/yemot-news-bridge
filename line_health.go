@@ -17,6 +17,8 @@ import (
 
 // Only enumerated values go into the public report. No URLs, payloads or job IDs.
 var healthLabels = map[string]string{
+	"timing": "תזמון שמע", "pts": "חסרה חותמת זמן", "recovered": "שוחזר לפי זמנים סמוכים",
+	"clock": "רצף זמנים חריג", "transport": "קטע שמע פגום",
 	"access": "הרשאות", "download": "הורדה", "convert": "המרת שמע",
 	"local": "בדיקת קובץ מקומי", "upload": "העלאה", "remote": "בדיקת הקובץ בקו",
 	"denied": "גישה נדחתה", "auth": "אימות נכשל", "limit": "מגבלת בקשות",
@@ -41,6 +43,9 @@ func healthReason(err error) string {
 		key   string
 		words []string
 	}{
+		{"pts", []string{"חסרה חותמת זמן", "לא זוהה תזמון קול"}},
+		{"clock", []string{"שינוי חריג בשעון"}},
+		{"transport", []string{"קטע שידור קטוע", "חבילת שידור פגומה"}},
 		{"auth", []string{"unauthorized", "http 401", "סטטוס 401", "invalid token"}},
 		{"denied", []string{"acl", "forbidden", "http 403", "סטטוס 403"}},
 		{"limit", []string{"http 429", "סטטוס 429", "too many requests"}},

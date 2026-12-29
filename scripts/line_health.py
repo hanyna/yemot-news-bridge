@@ -7,13 +7,14 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 IL = ZoneInfo("Asia/Jerusalem")
-STAGES = dict(access="הרשאות", download="הורדה", convert="המרת שמע",
+STAGES = dict(timing="תזמון שמע", access="הרשאות", download="הורדה", convert="המרת שמע",
               local="בדיקה מקומית", upload="העלאה", remote="אימות בקו")
-REASONS = dict(denied="גישה נדחתה", auth="אימות נכשל", limit="מגבלת בקשות",
+REASONS = dict(pts="חסרה חותמת זמן", clock="רצף זמנים חריג", transport="קטע שמע פגום",
+               denied="גישה נדחתה", auth="אימות נכשל", limit="מגבלת בקשות",
                timeout="תום זמן ההמתנה", network="חיבור לרשת", server="שגיאת שירות",
                missing="קובץ לא נמצא", invalid="נתונים לא תקינים",
                length="משך שונה מהצפוי", other="סיבה לא מזוהה", ok="תקין")
-OUTCOMES = dict(retry="ניסיון חוזר מתוכנן", final="כשל לאחר מיצוי הניסיונות",
+OUTCOMES = dict(recovered="שוחזר לפי זמנים סמוכים", retry="ניסיון חוזר מתוכנן", final="כשל לאחר מיצוי הניסיונות",
                 skip="דילוג", queued="ממתין לסבב נוסף", verified="אומת",
                 unknown="לא ניתן לאמת", accepted="העלאה אושרה")
 META = re.compile(r"^<!-- line-status (\{.*?\}) -->")
