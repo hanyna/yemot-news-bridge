@@ -1,1 +1,1 @@
-Recheck measured audio and server report after the conversion window
+Verify the live episode after the 93-minute recording has had time to process
