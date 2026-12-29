@@ -39,6 +39,7 @@ jobs:
           try:
               raw=op.line(os.environ['YEMOT_API_KEY'].strip())
               data=json.loads(raw)
-              print('DIAG receipt',data.get('id')==52597053960, data.get('result')=='received',bool(parse(raw,52597053960)))
+              print('DIAG receipt',parse(raw,52597053960))
+              print('DIAG trim',os.environ['YEMOT_API_KEY']!=os.environ['YEMOT_API_KEY'].strip())
           except Exception as e: print('DIAG receipt_error',type(e).__name__)
           PY
