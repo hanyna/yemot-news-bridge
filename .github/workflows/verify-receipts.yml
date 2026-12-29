@@ -29,7 +29,7 @@ jobs:
                       if direct:
                           h=r.read(44)
                           if h[:4]==b"RIFF" and h[8:12]==b"WAVE":
-                              print("METRIC",key,r.status,"wav",struct.unpack_from("<I",h,4)[0]+8,h[36:40]==b'data')
+                              print("METRIC",key,r.status,"wav",struct.unpack_from("<I",h,4)[0]+8,struct.unpack_from("<HHIIHH",h,20) if h[12:16]==b'fmt ' else None, r.getheader("Content-Length"))
                           else:
                               print("METRIC",key,r.status,"not WAV",r.getheader("Content-Type"))
                       else:
@@ -39,5 +39,5 @@ jobs:
               except Exception as ex:
                   print("METRIC",key,type(ex).__name__,getattr(ex,"code",0))
           with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-              list(pool.map(check,["1","1/48042.wav","1/48072.wav","1/47892.wav","1/47722.wav","1/47326.wav","2/3/19298.wav","2/8/16030.wav"]))
+              list(pool.map(check,["1/48066.wav","1/47742.wav","1/47782.wav","1/47792.wav","1/47882.wav","1/47922.wav","1/47806.wav","1/47786.wav","1/47972.wav","1/48042.wav"]))
           PY
