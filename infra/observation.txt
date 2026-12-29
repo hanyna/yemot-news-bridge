@@ -1,0 +1,1 @@
+Confirm deployment progress and verify the December 28 slot before requesting an upload

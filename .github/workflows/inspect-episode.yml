@@ -32,24 +32,21 @@ jobs:
               hits=[f for f in files if f.get("name","").lower()==f'{row["base"]:05d}.wav']
               states=[int(l.split()[4]) for l in idx.splitlines() if l.startswith("p ") and l.split()[1]==p.episode_id(d)]
               print("SLOT",d,states,row['ready'],row["seconds"],row["minutes"],len(hits),[(int(f.get("size") or 0),float(f.get("duration") or 0)) for f in hits])
-          target=rows["2026-12-28"]
-          print("DIAG slot",target["base"])
+          import os,urllib.parse,urllib.request
+          def read_tech(path):
+              req=urllib.request.Request(p.BASE+"GetTextFile",data=urllib.parse.urlencode({"what":"ivr2:/"+path}).encode(),headers={"Authorization":os.environ["YEMOT_API_KEY"].strip()})
+              with urllib.request.build_opener(a.NoRedirect()).open(req,timeout=20) as r:
+                  return json.loads(json.load(r)["contents"])
           try:
-              with p.request("DownloadFile",{"path":p.EXT+"/%05d.wav"%target["base"]}) as r:
-                  head=r.read(1024)
-                  if head[:4]==b"RIFF": print("DIAG exists WAV")
-                  elif head.strip().startswith(b"{"):
-                      msg=json.loads(head).get("message","").lower()
-                      print("DIAG absent", any(t in msg for t in ("file not found","file does not exist","no such file","קובץ לא נמצא")),r.status)
-          except Exception as e: print("DIAG file",type(e).__name__,getattr(e,"code",None))
-          import sys,os
-          sys.path.insert(0,'../infra')
-          import line_ops as op
-          from line_receipt import parse
+              vm=read_tech('3/patriots-status.json')
+              print("DIAG VM",vm.get("version")=="v15",vm.get("uses_cookies") is True,vm.get("last_run","")[:20],int(vm.get("done",0)),int(vm.get("failed",0)))
+              for k,v in vm.get("errors",{}).items():
+                  if p.re.fullmatch("[0-9-]{10}",k):
+                      print("DIAG FAILED",k,[tag for tag in ("format","403","429","sign in","cookies","timed out","private","המשבצת","עיבוד","אימות","אורך","משך","העלאה","לא תואם","הורדה","המקור") if tag in str(v).lower()])
+          except Exception as e: print("DIAG VM status",type(e).__name__)
           try:
-              raw=op.line(os.environ['YEMOT_API_KEY'].strip())
-              data=json.loads(raw)
-              print('DIAG receipt',parse(raw,52598191341))
-              print('DIAG trim',os.environ['YEMOT_API_KEY']!=os.environ['YEMOT_API_KEY'].strip())
-          except Exception as e: print('DIAG receipt_error',type(e).__name__)
+              op=read_tech("line-ops-1375467849-v1.txt")
+              if p.re.fullmatch("[a-z_]{1,32}",op["result"]) and p.re.fullmatch("original|[0-9a-f]{40}",op["version"]):
+                  print("DIAG CONTROL",int(op["id"]),op["result"],op["version"])
+          except Exception as e: print("DIAG CONTROL",type(e).__name__)
           PY
