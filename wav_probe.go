@@ -31,6 +31,7 @@ func (y *yemot) probeWAV(item lineProbe) (string, string) {
 		return healthReason(err), "unknown"
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound { return "absent","final" }
 	if res.StatusCode == 401 || res.StatusCode == 403 || res.StatusCode == 429 || res.StatusCode >= 500 {
 		return healthReason(fmt.Errorf("HTTP %d", res.StatusCode)), "unknown"
 	}

@@ -1,0 +1,20 @@
+name: Verify bridge and VM episode recovery
+on:
+  push:
+    branches: [fix/dec28-recovery]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test slot guards, stream recovery and bridge
+        run: |
+          gofmt -w dvr_join.go ts_split.go ts_split_test.go patriots.go podcast.go audio.go episode_handoff.go episode_handoff_test.go wav_probe.go
+          for f in dvr_join.go ts_split.go ts_split_test.go patriots.go podcast.go audio.go episode_handoff.go episode_handoff_test.go wav_probe.go; do echo "FMT $f $(gzip -c "$f" | base64 -w0)"; done
+          go test -timeout 5m -count=1 ./...
+          CGO_ENABLED=0 GOPROXY=off go build -o "$RUNNER_TEMP/line" .
