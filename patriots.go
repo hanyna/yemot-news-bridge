@@ -41,7 +41,7 @@ const patriotsDefaultPlaylist = "PL8E54R76rowCcCOn_HQf36o1RF3_oD3z4"
 
 // patriotsVersion נכתב בתחילת כל ריצה — כדי שתמיד יהיה ברור איזו גרסה רצה
 // (היו מקרים שהותקנה גרסה ישנה מ-zip באותו שם).
-const patriotsVersion = "v15 (29.12.2026) — אימות שמע והשלמת פרק חסר"
+const patriotsVersion = "v16 (29.12.2026) — שמירת שמע מקורי עד ההמרה ואימות מקור"
 
 // patriotsMain — נקודת הכניסה של תת-הפקודה (מ-main.go).
 func patriotsMain() {
@@ -150,7 +150,17 @@ func patriotsMain() {
 		if now.Before(start.Add(90 * time.Minute)) {
 			continue // השידור עוד לא הסתיים — אין מה לחפש
 		}
-		searched++
+		day:=start.Format("2006-01-02")
+        if now.Sub(start)>time.Duration(daysBack)*24*time.Hour { continue }
+        if playlist==patriotsDefaultPlaylist {
+         // Avoid expensive repeat lookups of completed episodes on the small VM.
+         if _,err:=os.Stat(filepath.Join(stateDir,"done-"+shortPlaylist(playlist)+"-"+day+".txt"));err==nil{continue}
+         if day=="2026-12-28" && eps[c14EpisodeID(playlist,day)]!=nil {
+          addAll([]c14Video{{id:"gz4Z7JAAEdk",title:"הפטריוטים עם ינון מגל | 28.12.2026 | התוכנית המלאה"}})
+          continue
+         }
+        }
+        searched++
 		key := fmt.Sprintf("%d.%d.%d", d.Day(), int(d.Month()), d.Year())
 		if found := ytdlpSearchDay(ytdlp, showName, channelName, d); len(found) > 0 {
 			log.Printf("חיפוש ממוקד %s: נמצא — %.80s", key, found[0].title)
@@ -351,10 +361,15 @@ func patriotsUpgrade(y *yemot, ext, ytdlp, videoID string, ep *podEpisode, showN
 		return 0, err
 	}
 	defer os.RemoveAll(dir)
-	src := filepath.Join(dir, "src.mp3")
-	if err := ytdlpAudio(ytdlp, videoID, src); err != nil {
-		return 0, err
-	}
+	src := filepath.Join(dir, "raw.audio")
+    expected:=0
+    if ext=="3/3" && runtime.GOOS=="linux" {
+     expected,_=publicAudioOnce(ytdlp,videoID,src,start)
+    }
+    if expected==0 {
+     src=filepath.Join(dir,"src.mp3")
+     if err:=ytdlpAudio(ytdlp,videoID,src);err!=nil{return 0,err}
+    }
 	out := filepath.Join(dir, "out.mp3")
 	if err := transcode(src, out, 0, true); err != nil { // loudnorm + 16k mono, כמו בגשר
 		return 0, fmt.Errorf("עיבוד הקול (ffmpeg): %w", err)
@@ -367,12 +382,13 @@ func patriotsUpgrade(y *yemot, ext, ytdlp, videoID string, ep *podEpisode, showN
 		return 0, fmt.Errorf("הקול יצא ריק")
 	}
 	secs := ffprobeSeconds(out)
-	if secs < 2700 || secs > 9000 {
+	if secs < 2700 || secs > 9000 || (expected>0 && (secs<expected-5 || secs>expected+5)) {
 		return 0, fmt.Errorf("משך לא תקין: %d", secs)
 	}
 	if start.Format("2006-01-02") == "2026-12-28" && (videoID != "gz4Z7JAAEdk" || secs < 4852 || secs > 4862) {
 		return 0, fmt.Errorf("המקור אינו תואם לפרק 28.12")
 	}
+	ep=acceptCompletedBackup(y,ext,ep)
 	intro := patriotsIntro(showName, start, secs)
 	if ep.state == podQueued {
 		if !checkEmptyEpisode(y, ext, ep) {

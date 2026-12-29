@@ -1,0 +1,28 @@
+name: Verify bridge and VM episode recovery
+on:
+  push:
+    branches: [fix/line-source-check]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test slot guards, stream recovery and bridge
+        run: |
+          gofmt -w patriots.go full_source.go full_source_test.go
+          for f in patriots.go full_source.go full_source_test.go; do echo "FMT $f $(gzip -c "$f" | base64 -w0)"; done
+          go test -run 'TestFullSourceSeconds|TestSplitHeader|TestStalledSlot|TestTiming|TestLineHealth|TestPatriots|TestC14' -count=1 .
+          CGO_ENABLED=0 GOPROXY=off go build -o "$RUNNER_TEMP/line" .
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: go test -timeout 5m -count=1 ./...
