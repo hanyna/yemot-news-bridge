@@ -76,6 +76,8 @@ class Test(unittest.TestCase):
             (ops.ROOT/"original.sha256").write_text(hashlib.sha256(b"old").hexdigest())
             (ops.VERSIONS/rev).write_bytes(b"app")
             def system(*cmd):
+                if cmd[0]=="systemd-run":
+                    return "ok"
                 if "LoadState" in cmd:
                     return "loaded"
                 if "ExecStart" in cmd:
@@ -91,7 +93,26 @@ class Test(unittest.TestCase):
                 self.assertEqual(ops.perform("rollback",None),"selected")
                 self.assertEqual(ops.current(),"original")
                 self.assertEqual(ops.ORIGINAL.read_bytes(),b"old")
-            with patch.object(ops,"run",side_effect=[RuntimeError("failure"),None,"loaded","argv[]="+str(ops.ORIGINAL)+" patriots ;"]):
+            with patch.object(ops,"run",side_effect=["ok",RuntimeError("failure"),None,"loaded","argv[]="+str(ops.ORIGINAL)+" patriots ;"]):
                 with self.assertRaisesRegex(RuntimeError,"restored"):
                     ops.perform("deploy",rev)
                 self.assertFalse(ops.DROP.exists())
+
+    def test_install_once(self):
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td)
+            (d/"etc/systemd/system").mkdir(parents=True)
+            (d/"libexec").mkdir()
+            (d/"app").write_bytes(b"original")
+            service=ops.SERVICE
+            def fakepath(x):
+                return d/x[1:] if x.startswith("/etc/") else Path(x)
+            with patch.multiple(ops,ROOT=d/"private",SCRIPT=d/"libexec/ops.py",VERSIONS=d/"versions",ORIGINAL=d/"app",DATA=d/"data",DROP=d/"drop"), patch.object(ops,"Path",side_effect=fakepath),patch.object(ops,"check_app"),patch.object(ops,"trusted"),patch.object(ops,"report",return_value={"service":"inactive","counts":{}}),patch.object(ops,"run",return_value="active") as calls,patch.object(ops,"fetch",side_effect=['{"id":1375467849}',json.dumps({"workflow_runs":[record]})]*2):
+                ops.install()
+                ops.install()
+                self.assertTrue((ops.ROOT/"since").exists())
+                self.assertEqual((d/"etc/systemd/system/line-control.service").read_text(),service)
+                self.assertEqual((d/"app").read_bytes(),b"original")
+                self.assertFalse(ops.DROP.exists())
+                for call in calls.call_args_list:
+                    self.assertNotIn(ops.UNIT,call.args)

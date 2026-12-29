@@ -46,6 +46,7 @@ SCRIPT = Path("/usr/local/libexec/line-control.py")
 USER = "line-worker-v1"
 DATA = Path("/var/lib/line-worker-v1")
 VERSIONS = Path("/opt/line-versions")
+RUNS = API+"/actions/runs?branch=ops%2Fline-control&event=push&per_page=8"
 CHANNEL = "ivr2:/line-ops-1375467849-v1.txt"
 SHA = r"[a-f0-9]{40}"
 ERRORS = {"auth":r"401|403|sign in|cookies? (?:have |are )?(?:expired|invalid)|unauthorized|forbidden",
@@ -153,6 +154,7 @@ RestrictNamespaces=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 IPAddressDeny=169.254.169.254/32 fd20:ce::254/128
 InaccessiblePaths=-/run/docker.sock -/run/containerd -/run/dbus -/run/systemd/private
+BindReadOnlyPaths=-/run/systemd/resolve/stub-resolv.conf:/etc/resolv.conf
 ReadWritePaths={DATA}
 """
 
@@ -293,6 +295,14 @@ def perform(op,rev):
     idle()
     if rev!="original":
         prepare_worker()
+        # A direct metadata-server DNS resolver may be blocked by the sandbox.
+        # Prove resolution works before selecting a version. Keep the old version otherwise.
+        try:
+            args=[x for x in unit(rev).splitlines() if x.startswith(("User=","Group=","IPAddressDeny=","BindReadOnlyPaths=","RestrictAddressFamilies=","WorkingDirectory="))]
+            run("systemd-run","--wait","--pipe","--quiet","--collect",
+                *["--property="+a for a in args],"/usr/bin/getent","ahostsv4","www.call2all.co.il")
+        except Exception:
+            raise RuntimeError("worker_dns") from None
     idle()
     try:
         activate(rev)
@@ -308,8 +318,7 @@ def poll():
         line(config("YEMOT_API_KEY"),json.loads(pending.read_text()))
         pending.unlink()
         return
-    url=API+"/actions/runs?branch=ops%2Fline-control&event=push&per_page=8"
-    runs=json.loads(fetch(url))["workflow_runs"]
+    runs=json.loads(fetch(RUNS))["workflow_runs"]
     last=int((ROOT/"last").read_text())
     installed=int((ROOT/"since").read_text())
     item=max((v for r in runs if (v:=request(r,last,installed,time.time()))),default=None)
@@ -357,22 +366,24 @@ def install():
     check_app()
     src=Path(__file__).read_bytes()
     if SCRIPT.exists():
+        trusted(SCRIPT)
         require(SCRIPT.read_bytes()==src and (ROOT/"since").exists(),"other_install")
     else:
         require(not any(p.exists() for p in (ROOT,DATA,VERSIONS,DROP)),"path_in_use")
         for ext in ("timer","service"):
             require(not Path("/etc/systemd/system/line-control."+ext).exists(),"unit_exists")
     require(json.loads(fetch(API))["id"]==1375467849,"repo")
+    require(any(r.get("path")==".github/workflows/line-control.yml" for r in json.loads(fetch(RUNS))["workflow_runs"]),"workflow_unavailable")
     print("CHECK_SERVER=OK",flush=True)
     snap=report(0,"installed")
     print("SERVICE="+snap["service"],"ERROR_COUNTS="+json.dumps(snap["counts"],separators=(",",":")),flush=True)
     require(shutil.which("useradd") is not None,"missing_useradd")
     if not SCRIPT.exists():
+        SCRIPT.parent.mkdir(exist_ok=True,mode=0o755)
+        trusted(SCRIPT.parent)
         ROOT.mkdir(mode=0o700)
         VERSIONS.mkdir(mode=0o755)
         VERSIONS.chmod(0o755)
-        SCRIPT.parent.mkdir(exist_ok=True)
-        trusted(SCRIPT.parent)
         atomic(ROOT/"last",b"0")
         atomic(ROOT/"since",str(int(time.time())).encode())
         atomic(ROOT/"original.sha256",hashlib.sha256(ORIGINAL.read_bytes()).hexdigest().encode())

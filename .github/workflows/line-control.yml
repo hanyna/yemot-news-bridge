@@ -13,7 +13,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          sparse-checkout: infra
       - name: Verify controller and request format
         run: |
           set -eu
@@ -25,6 +24,22 @@ jobs:
           if m.startswith("line-v1"):
               assert re.fullmatch(r"line-v1 (status|start|rollback|deploy [a-f0-9]{40})",m)
           PY
+  verify-build:
+    if: github.actor_id == '213501294' && github.repository_id == '1375467849' && !startsWith(github.event.head_commit.message, 'line-v1 ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the source subset can build offline on Linux
+        run: |
+          set -eu
+          dir=$(mktemp -d)
+          cp *.go go.mod menu-music.mp3 "$dir/"
+          cd "$dir"
+          GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 go build -p=1 -buildvcs=false -trimpath -o ./app .
+          test -x ./app
   receipt:
     needs: owner-check
     if: startsWith(github.event.head_commit.message, 'line-v1 ')
