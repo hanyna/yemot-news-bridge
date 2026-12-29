@@ -1,1 +1,1 @@
-Verify the edited episode against the new VM completion report and actual audio duration
+Verify the uploaded WAV directly against the official duration, date and updated announcement
