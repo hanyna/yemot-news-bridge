@@ -25,11 +25,11 @@ def event(counts, run="100", updated="2026-12-28T06:11:00Z", user="github-action
 
 class TestHealth(unittest.TestCase):
     def test_distinct_runs_and_allowlist(self):
-        row = event({"remote/missing/final": 2, "download/timeout/retry": 7,
+        row = event({"remote/absent/final": 2, "download/timeout/retry": 7,
                      "upload/ok/accepted": 3, "token=SECRET": 4, "upload/ok/verified": -1})
-        stale = event({"remote/missing/final": 1}, updated="2026-12-28T05:22:00Z")
+        stale = event({"remote/absent/final": 1}, updated="2026-12-28T05:22:00Z")
         fake = event({"upload/limit/final": 1000}, run="500", user="someone")
-        previous = event({"remote/missing/final": 1}, run="101", updated="2026-12-27T11:00:00Z")
+        previous = event({"remote/absent/final": 1}, run="101", updated="2026-12-27T11:00:00Z")
         summary, alert = h.summarize([row, row, stale, fake, previous], NOW)
         self.assertIn("אימות בקו", alert)
         self.assertIn("3.", alert)
@@ -51,6 +51,15 @@ class TestHealth(unittest.TestCase):
         for month, day, hours in [(3, 27, 23), (10, 25, 25)]:
             start, end, _ = h.collect([], datetime(2026, month, day, 9, tzinfo=h.IL))
             self.assertEqual(end.timestamp()-start.timestamp(), hours*3600)
+
+    def test_incomplete_directory_is_not_an_incident(self):
+        row = event({"remote/missing/final": 6, "remote/header/verified": 1,
+                     "timing/pts/recovered": 1, "timing/pts/queued": 2})
+        report, alert = h.summarize([row], NOW)
+        self.assertFalse(alert)
+        self.assertIn("לא הופיע ברשימה הישנה", report)
+        self.assertIn("כותרת הקובץ", report)
+        self.assertIn("תזמון שמע", report)
 
     def test_missing_report(self):
         for row in [None, {}, {"body": "?"}]:
@@ -81,7 +90,7 @@ class TestHealth(unittest.TestCase):
                                     "SMS_TEST": "0", "GITHUB_STEP_SUMMARY": ""}), \
                 patch.object(sms, "gh", return_value=[]), \
                 patch.object(sms, "datetime", wraps=datetime) as clock, \
-                patch.object(sms, "status_issue", return_value=event({"remote/missing/final": 2})), \
+                patch.object(sms, "status_issue", return_value=event({"remote/absent/final": 2})), \
                 patch.object(sms, "send_sms", return_value=(True, "")) as sender, \
                 patch.object(h, "first_schedule_today", side_effect=[True, False]), \
                 contextlib.redirect_stdout(io.StringIO()):

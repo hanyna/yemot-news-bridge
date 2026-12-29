@@ -17,6 +17,7 @@ import (
 
 // Only enumerated values go into the public report. No URLs, payloads or job IDs.
 var healthLabels = map[string]string{
+	"header": "אומת לפי כותרת הקובץ", "absent": "השירות אישר שהקובץ חסר",
 	"timing": "תזמון שמע", "pts": "חסרה חותמת זמן", "recovered": "שוחזר לפי זמנים סמוכים",
 	"clock": "רצף זמנים חריג", "transport": "קטע שמע פגום",
 	"access": "הרשאות", "download": "הורדה", "convert": "המרת שמע",
@@ -213,7 +214,9 @@ func (r *statusReport) verifyBatch(y *yemot, items []lineProbe) []lineProbe {
 					continue
 				}
 				state = "unknown"
-				if err == nil && reason != "other" {
+				if err == nil && reason == "missing" {
+					reason, state = y.probeWAV(item)
+				} else if err == nil && reason != "other" {
 					state = "final"
 				}
 			}

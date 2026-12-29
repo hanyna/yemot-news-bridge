@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 IL = ZoneInfo("Asia/Jerusalem")
 STAGES = dict(timing="תזמון שמע", access="הרשאות", download="הורדה", convert="המרת שמע",
               local="בדיקה מקומית", upload="העלאה", remote="אימות בקו")
-REASONS = dict(pts="חסרה חותמת זמן", clock="רצף זמנים חריג", transport="קטע שמע פגום",
+REASONS = dict(header="אומת לפי כותרת הקובץ", absent="השירות אישר שהקובץ חסר",
+               unlisted="לא הופיע ברשימה הישנה", pts="חסרה חותמת זמן", clock="רצף זמנים חריג", transport="קטע שמע פגום",
                denied="גישה נדחתה", auth="אימות נכשל", limit="מגבלת בקשות",
                timeout="תום זמן ההמתנה", network="חיבור לרשת", server="שגיאת שירות",
                missing="קובץ לא נמצא", invalid="נתונים לא תקינים",
@@ -67,6 +68,9 @@ def collect(rows, now):
             if len(parts) != 3 or type(n) != int or not 1 <= n <= 1000000:
                 continue
             stage, reason, outcome = parts
+            # Old monitors inferred absence solely from a partial directory.
+            if (stage, reason, outcome) == ("remote", "missing", "final"):
+                reason, outcome = "unlisted", "unknown"
             if stage in STAGES and reason in REASONS and outcome in OUTCOMES:
                 counts[stage, reason, outcome] += n
     return start, end, counts

@@ -25,7 +25,11 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -qq -y ffmpeg
-          gofmt -d line_health*.go audio.go ts_recovery*.go dvr_join.go
+          gofmt -d line_health*.go audio.go ts_recovery*.go dvr_join.go wav_probe*.go
           go vet ./...
           go build -o "$RUNNER_TEMP/bridge" .
           go test -race -count=1 -v -run 'Test(Timing|DVR|LineHealth|Status|WatchedSince|Audio|Upload|Yemot|Podcast)' ./...
+      - name: Verify two previously unlisted WAV headers only
+        env:
+          LINE: ${{ secrets.YEMOT_API_KEY }}
+        run: go test -count=1 -v -run '^TestRealHeaderOnly$' .
