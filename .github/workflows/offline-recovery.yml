@@ -1,0 +1,16 @@
+name: Check daily recovery summary offline
+on:
+  push:
+    branches: [verify/dec28-alert]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - run: python3 -m unittest discover -s scripts

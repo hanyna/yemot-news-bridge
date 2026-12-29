@@ -441,7 +441,10 @@ def finish(plan):
                 status = "not_published"
         if status == "replaced":
             restored.append(stamp)
-        elif status == "review":
+        elif status == "review" or (
+                status in ("unverified", "mismatch", "possible_recording")
+                and 1 <= (datetime.now(audit.IL).date() - when).days <= 7
+        ):
             review.append(stamp)
         elif (classify(entry["line"],entry["source"]) == "recording"
               and status not in ("changed","ready_dry")):

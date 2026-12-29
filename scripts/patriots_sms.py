@@ -197,7 +197,7 @@ def main():
     reasons = []
     p = (meta or {}).get("patriots")
     if review:
-        reasons.append("נדרשת בדיקה בקו אחרי ניסיון החלפה: " + display_dates(review) + ".")
+        reasons.append("לא ניתן לאמת שהפרק המלא זמין בקו בתאריכים " + display_dates(review) + ".")
     if pending:
         reasons.append("כנראה נשארה הקלטה במקום הגרסה המלאה: " + display_dates(pending) + ".")
     if issue is None:
