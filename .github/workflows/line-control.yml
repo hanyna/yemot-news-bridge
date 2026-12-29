@@ -1,0 +1,41 @@
+name: Line service control
+on:
+  push:
+    branches: [ops/line-control]
+permissions:
+  contents: read
+jobs:
+  owner-check:
+    if: github.actor_id == '213501294' && github.repository_id == '1375467849' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - name: Verify controller and request format
+        run: |
+          set -eu
+          python3 -m unittest discover -s infra -p 'test_line_ops.py'
+          bash -n infra/install-line-control.sh
+          python3 - <<'PY'
+          import json,os,re
+          m=json.load(open(os.environ["GITHUB_EVENT_PATH"]))["head_commit"]["message"].strip()
+          if m.startswith("line-v1"):
+              assert re.fullmatch(r"line-v1 (status|start|rollback|deploy [a-f0-9]{40})",m)
+          PY
+  receipt:
+    needs: owner-check
+    if: startsWith(github.event.head_commit.message, 'line-v1 ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - name: Read counters for this request only
+        env:
+          LINE_KEY: ${{ secrets.YEMOT_API_KEY }}
+        run: python3 infra/line_receipt.py
