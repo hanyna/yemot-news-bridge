@@ -1,1 +1,1 @@
-Check for a fresh completion message from VM version 15 after the backup was restored
+Validate the cloud report and current line length after the first round of retries
