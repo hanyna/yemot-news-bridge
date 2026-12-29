@@ -1,4 +1,4 @@
-name: Check dated episode without publishing
+name: Check audio timestamps
 on:
   push:
     branches: [verify/episode-dec28]
@@ -8,45 +8,10 @@ jobs:
   inspect:
     if: github.actor_id == '213501294' && github.repository_id == '1375467849'
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          sparse-checkout: scripts
           persist-credentials: false
-      - name: Read slot metadata only
-        env:
-          YEMOT_API_KEY: ${{ secrets.YEMOT_API_KEY }}
-        run: |
-          cd scripts
-          python3 - <<'PY'
-          import json
-          import patriots_reconcile as p
-          import patriots_audit as a
-          idx=a.read_text("podcast.txt")
-          rows=p.snapshot()
-          files=p.api("GetIVR2Dir", {"path":p.EXT})["files"]
-          for d,row in rows.items():
-              hits=[f for f in files if f.get("name","").lower()==f'{row["base"]:05d}.wav']
-              states=[int(l.split()[4]) for l in idx.splitlines() if l.startswith("p ") and l.split()[1]==p.episode_id(d)]
-              print("SLOT",d,states,row['ready'],row["seconds"],row["minutes"],len(hits),[(int(f.get("size") or 0),float(f.get("duration") or 0)) for f in hits])
-          PY
-      - name: Check public listing and format availability without credentials
-        run: |
-          cd scripts
-          work="$RUNNER_TEMP/episode-reconcile"
-          mkdir -p "$work"
-          curl --fail --silent --show-error --max-time 60 --location https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp -o "$work/yt-dlp"
-          echo "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf  $work/yt-dlp" | sha256sum -c -
-          python3 - <<'PY'
-          import patriots_reconcile as p
-          from datetime import date
-          day=date(2026,12,28)
-          item=p.match(p.collect(),day)
-          print("CATALOG",item)
-          if item:
-              try:
-                  print("SOURCE",p.prepare(day,item,False))
-              except Exception as e:
-                  print("SOURCE",type(e).__name__)
-          PY
+      - name: Inspect timestamp continuity, no line credentials
+        run: go test -run '^TestTimingLive$' -v -count=1 .
