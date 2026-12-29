@@ -32,6 +32,16 @@ jobs:
               hits=[f for f in files if f.get("name","").lower()==f'{row["base"]:05d}.wav']
               states=[int(l.split()[4]) for l in idx.splitlines() if l.startswith("p ") and l.split()[1]==p.episode_id(d)]
               print("SLOT",d,states,row['ready'],row["seconds"],row["minutes"],len(hits),[(int(f.get("size") or 0),float(f.get("duration") or 0)) for f in hits])
+          target=rows["2026-12-28"]
+          print("DIAG slot",target["base"])
+          try:
+              with p.request("DownloadFile",{"path":p.EXT+"/%05d.wav"%target["base"]}) as r:
+                  head=r.read(1024)
+                  if head[:4]==b"RIFF": print("DIAG exists WAV")
+                  elif head.strip().startswith(b"{"):
+                      msg=json.loads(head).get("message","").lower()
+                      print("DIAG absent", any(t in msg for t in ("file not found","file does not exist","no such file","קובץ לא נמצא")),r.status)
+          except Exception as e: print("DIAG file",type(e).__name__)
           import sys,os
           sys.path.insert(0,'../infra')
           import line_ops as op
