@@ -1,1 +1,1 @@
-Confirm line and cloud state after first full download attempt
+Check for a fresh completion message from VM version 15 after the backup was restored
