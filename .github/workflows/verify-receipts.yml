@@ -14,27 +14,30 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,urllib.parse,os,json
-          groups={"1":[48012,48042,48072,48066,47722,47742,47772,47782,47792,47882,47892,47922,47806,47786,47972,47434,47326],"2/2":[14560,14510,14520,14530],"2/3":[19298,19228],"2/4":[21868,21878,21788],"2/8":[16030,15960,15950,15900,15880],"2/1":[16928],"2/7":[14478,14488],"2/5":[10930]}
-          for ext,ids in groups.items():
-              post=urllib.parse.urlencode({"path":"ivr2:/"+ext}).encode()
-              req=urllib.request.Request("https://www.call2all.co.il/ym/api/GetIVR2Dir", data=post, headers={"Authorization":os.environ["LINE"].strip()})
+          import concurrent.futures,struct
+          def check(key):
+              direct="/" in key
+              path="ivr2:/"+key
+              fn="DownloadFile" if direct else "GetIVR2Dir"
+              headers={"Authorization":os.environ["LINE"].strip()}
+              if direct:
+                  headers["Range"]="bytes=0-43"
+              post=urllib.parse.urlencode({"path":path}).encode()
+              req=urllib.request.Request("https://www.call2all.co.il/ym/api/"+fn, data=post,headers=headers)
               try:
-                  with urllib.request.urlopen(req, timeout=25) as r:
-                      value=json.load(r)
-              except Exception as err:
-                  print("METRIC",ext,type(err).__name__)
-                  continue
-              assert value.get("responseStatus")=="OK"
-              files={f["name"].lower():f for f in value["files"]}
-              present=missing=paired=0
-              examples=[]
-              for i in ids:
-                  f=files.get(str(i)+".wav")
-                  if f:
-                      present+=1
-                  else:
-                      missing+=1
-                      paired+=int(str(i+1)+".tts" in files or str(i+1)+".wav" in files)
-                      examples.append((i,[k[-4:] for k in files if str(i) in k][:3]))
-              print("METRIC",ext,len(files),present,missing,paired,examples)
+                  with urllib.request.urlopen(req, timeout=45) as r:
+                      if direct:
+                          h=r.read(44)
+                          if h[:4]==b"RIFF" and h[8:12]==b"WAVE":
+                              print("METRIC",key,r.status,"wav",struct.unpack_from("<I",h,4)[0]+8,h[36:40]==b'data')
+                          else:
+                              print("METRIC",key,r.status,"not WAV",r.getheader("Content-Type"))
+                      else:
+                          value=json.load(r)
+                          lst=[f["name"].lower() for f in value["files"]]
+                          print("METRIC",key,"keys",list(value.keys())[:25],"files",len(lst),len(set(lst)),"wav",sum(k.endswith(".wav") for k in lst))
+              except Exception as ex:
+                  print("METRIC",key,type(ex).__name__,getattr(ex,"code",0))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              list(pool.map(check,["1","1/48042.wav","1/48072.wav","1/47892.wav","1/47722.wav","1/47326.wav","2/3/19298.wav","2/8/16030.wav"]))
           PY
