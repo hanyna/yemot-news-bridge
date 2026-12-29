@@ -24,6 +24,19 @@ def listing():
 
 
 class Inventory(unittest.TestCase):
+    def test_stalled_episode_in_morning_report(self):
+        from datetime import timedelta
+        today = datetime.now(r.audit.IL).date()
+        days = [(today - timedelta(days=n)).isoformat() for n in (0, 1, 8)]
+        entries = {day: {"line": dict(ROW, ready=False, seconds=0), "source": SRC,
+                         "status": "unverified"} for day in days}
+        with tempfile.TemporaryDirectory() as d:
+            output = Path(d) / "out"
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(Path(d) / "summary")}):
+                r.finish(entries)
+            self.assertIn("review=" + days[1] + "\n", output.read_text())
+            self.assertIn("pending=\n", output.read_text())
+
     def test_repaired_dvr(self):
         row = dict(ROW, seconds=5580.0)
         edited = dict(SRC, seconds=5518)
