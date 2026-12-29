@@ -19,7 +19,7 @@ def parse(raw, rid):
 
 if __name__=="__main__":
     end=time.monotonic()+780
-    key=os.environ["LINE_KEY"]
+    key=os.environ["LINE_KEY"].strip()
     if not key:
         sys.exit("MISSING_LINE_KEY")
     while time.monotonic()<end:
