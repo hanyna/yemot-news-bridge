@@ -1,0 +1,71 @@
+name: Cloud server - read-only status
+"on":
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: Google Cloud Project ID
+        required: true
+        type: string
+      project_number:
+        description: Google Cloud Project Number
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+
+jobs:
+  status:
+    if: github.ref == 'refs/heads/main' && github.actor_id == '213501294' && github.repository_id == '1375467849'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate project identifiers
+        shell: bash
+        run: |
+          PROJECT_ID="$(jq -er '.inputs.project_id' "$GITHUB_EVENT_PATH")"
+          PROJECT_NUMBER="$(jq -er '.inputs.project_number' "$GITHUB_EVENT_PATH")"
+          [[ "$PROJECT_ID" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]]
+          [[ "$PROJECT_NUMBER" =~ ^[0-9]{1,20}$ ]]
+          echo "::add-mask::$PROJECT_ID"
+          echo "::add-mask::$PROJECT_NUMBER"
+      - name: Exchange GitHub identity for temporary access
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/${{ inputs.project_number }}/locations/global/workloadIdentityPools/yemot-status-v1/providers/github
+          service_account: yemot-status-1375467849@${{ inputs.project_id }}.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Check VM status without exposing metadata
+        env:
+          PROJECT_ID: ${{ inputs.project_id }}
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          project = os.environ["PROJECT_ID"]
+          url = f"https://compute.googleapis.com/compute/v1/projects/{project}/zones/us-central1-a/instances/patriots?fields=name,status"
+          request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["ACCESS_TOKEN"]})
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  data = json.load(response)
+          except urllib.error.HTTPError as exc:
+              raise SystemExit(f"Compute API request failed: HTTP {exc.code}") from None
+          except (urllib.error.URLError, ValueError, TimeoutError):
+              raise SystemExit("Compute API request failed or returned invalid data") from None
+          statuses = {"PROVISIONING", "STAGING", "RUNNING", "STOPPING", "SUSPENDING", "SUSPENDED", "REPAIRING", "TERMINATED", "PENDING_STOP"}
+          if data.get("name") != "patriots" or data.get("status") not in statuses:
+              raise SystemExit("Unexpected VM response")
+          result = f"Verified VM: patriots; status: {data['status']}"
+          print(result)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(result + "\n")
+          PY

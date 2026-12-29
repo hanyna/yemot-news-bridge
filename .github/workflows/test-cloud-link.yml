@@ -1,0 +1,49 @@
+name: Check cloud link with simulated gcloud
+on:
+  push:
+    branches: [verify/cloud-check-dec29]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            infra
+            .github/workflows
+      - name: Test setup without credentials or network access
+        run: |
+          bash -n infra/connect-cloud.sh
+          export PATH="$RUNNER_TEMP:$PATH"
+          export TRACE="$RUNNER_TEMP/check"
+          cat > "$RUNNER_TEMP/gcloud" <<'CMD'
+          #!/bin/bash
+          echo "$*" >> "$TRACE"
+          case "$*" in
+            'config get-value project') echo example-project;;
+            'compute instances describe '*) test "$BAD" != yes || exit 1; printf 'patriots\t123456\tRUNNING\n';;
+            'projects describe '*) echo 987654321;;
+            'logging read '*) printf 'ERROR\nERROR\n';;
+            'iam roles describe '*|'iam workload-identity-pools describe '*) exit 1;;
+            'iam service-accounts describe '*) grep -q '^iam service-accounts create ' "$TRACE";;
+            'services enable '*|'iam roles create '*|'iam service-accounts create '*|'iam workload-identity-pools create '*|'iam workload-identity-pools providers create-oidc '*|'iam service-accounts add-iam-policy-binding '*|'compute instances add-iam-policy-binding '*) exit 0;;
+            *) exit 3;;
+          esac
+          CMD
+          chmod +x "$RUNNER_TEMP/gcloud"
+          if BAD=yes bash infra/connect-cloud.sh <<<1; then exit 2; fi
+          ! grep -q 'services enable' "$TRACE" || exit 3
+          bash infra/connect-cloud.sh <<<0 | grep CANCELLED
+          if grep -qE '(services enable|create|add-iam-policy-binding)' "$TRACE"; then exit 4; fi
+          bash infra/connect-cloud.sh <<<1 > "$RUNNER_TEMP/output"
+          grep -q 'CLOUD_ERRORS_24H_MAX200=2' "$RUNNER_TEMP/output"
+          grep -q 'SETUP_COMPLETE' "$RUNNER_TEMP/output"
+          grep -q -- '--permissions=compute.instances.get ' "$TRACE"
+          grep -q 'assertion.actor_id' "$TRACE"
+          if grep -qE 'ssh|firewall|set-metadata|projects add-iam' "$TRACE"; then exit 5; fi
+          echo 'PASS smoke test: missing VM, cancel, connect, log count, IAM boundary'
+          sha256sum infra/connect-cloud.sh
