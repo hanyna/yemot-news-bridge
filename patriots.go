@@ -71,7 +71,7 @@ func patriotsMain() {
 	// נטפרי/רימון מיירטים את ה-TLS, ולכן yt-dlp וגם קריאות הרשת של Go נכשלות
 	// באימות התעודה. מוריד השירים פותר את זה עם --no-check-certificate; כאן
 	// עושים אותו דבר. אפשר לכבות עם PATRIOTS_INSECURE_TLS=off.
-	patriotsInsecure = envOr("PATRIOTS_INSECURE_TLS", "on") != "off"
+	patriotsInsecure = runtime.GOOS == "windows" && envOr("PATRIOTS_INSECURE_TLS", "on") != "off"
 
 	// משתמשים ב-yt-dlp וב-ffmpeg שכבר מותקנים עם מוריד השירים (אותם כלים,
 	// כבר עובדים דרך נטפרי) — אם לא הוגדרו במפורש ולא נמצאים ב-PATH.
@@ -271,7 +271,7 @@ func patriotsMain() {
 			skipped++
 			continue
 		}
-		if ep.state != podDone && !canFillEpisode(ep,start,now,playlist,ext) {
+		if ep.state != podDone && !canFillEpisode(ep, start, now, playlist, ext) {
 			log.Printf("%s: הגשר עוד לא סיים את ההקלטה (מצב %d) — נדלג.", day, ep.state)
 			skipped++
 			continue
@@ -329,6 +329,7 @@ func parentExt(ext string) string {
 // לדיווח המצב ב-GitHub, כדי שיופיע בדאשבורד. כישלון כאן לא נורא (רק הדיווח).
 func writePatriotsStatus(y *yemot, ext string, done, skipped, failed int, lastReplaced string, lastSecs int, found []string, errs map[string]string) {
 	b, _ := json.Marshal(map[string]any{
+		"uses_cookies":  len(ytCookieArgs()) > 0,
 		"version":       strings.SplitN(patriotsVersion, " ", 2)[0],
 		"errors":        errs, // למה נכשל כל תאריך — כדי שיהיה אפשר לאבחן בלי להיכנס לשרת
 		"last_run":      time.Now().UTC().Format(time.RFC3339),
@@ -344,8 +345,8 @@ func writePatriotsStatus(y *yemot, ext string, done, skipped, failed int, lastRe
 // patriotsUpgrade מוריד את הסרטון מיוטיוב, מנרמל, מחליף את הקול בשלוחה ומעדכן
 // את ההקראה לאורך האמיתי של הגרסה המוכנה.
 func patriotsUpgrade(y *yemot, ext, ytdlp, videoID string, ep *podEpisode, showName string, start time.Time, loc *time.Location) (int, error) {
-	base:=ep.base
- dir, err := os.MkdirTemp("", "patriots")
+	base := ep.base
+	dir, err := os.MkdirTemp("", "patriots")
 	if err != nil {
 		return 0, err
 	}
@@ -366,31 +367,50 @@ func patriotsUpgrade(y *yemot, ext, ytdlp, videoID string, ep *podEpisode, showN
 		return 0, fmt.Errorf("הקול יצא ריק")
 	}
 	secs := ffprobeSeconds(out)
- if secs<2700||secs>9000{return 0,fmt.Errorf("משך לא תקין: %d",secs)}
- if start.Format("2006-01-02")=="2026-12-28" && (videoID!="gz4Z7JAAEdk"||secs<4852||secs>4862){return 0,fmt.Errorf("המקור אינו תואם לפרק 28.12")}
- intro:=patriotsIntro(showName,start,secs)
- if ep.state==podQueued {
-  if !checkEmptyEpisode(y,ext,ep){return 0,fmt.Errorf("המשבצת השתנתה או אינה ריקה")}
-  h:=episodeHandoff{ep.id,base,ep.ts,secs,intro,time.Now().Unix()}
-  body,_:=json.Marshal(h)
-  if err:=y.upload(ext,handoffFile(base),string(body));err!=nil{return 0,fmt.Errorf("תיאום עם הגשר נכשל")}
-  if !checkEmptyEpisode(y,ext,ep){return 0,fmt.Errorf("המשבצת השתנתה")}
- } else if ep.state!=podDone || !sameSlot(y,ext,ep) {return 0,fmt.Errorf("המשבצת התחלפה")}
- if err := y.uploadFile(ext, audioFile(base), "audio.mp3", data, true); err != nil {
+	if secs < 2700 || secs > 9000 {
+		return 0, fmt.Errorf("משך לא תקין: %d", secs)
+	}
+	if start.Format("2006-01-02") == "2026-12-28" && (videoID != "gz4Z7JAAEdk" || secs < 4852 || secs > 4862) {
+		return 0, fmt.Errorf("המקור אינו תואם לפרק 28.12")
+	}
+	intro := patriotsIntro(showName, start, secs)
+	if ep.state == podQueued {
+		if !checkEmptyEpisode(y, ext, ep) {
+			return 0, fmt.Errorf("המשבצת השתנתה או אינה ריקה")
+		}
+		h := episodeHandoff{ep.id, base, ep.ts, secs, intro, time.Now().Unix()}
+		body, _ := json.Marshal(h)
+		if err := y.upload(ext, handoffFile(base), string(body)); err != nil {
+			return 0, fmt.Errorf("תיאום עם הגשר נכשל")
+		}
+		if !checkEmptyEpisode(y, ext, ep) {
+			return 0, fmt.Errorf("המשבצת השתנתה")
+		}
+	} else if ep.state != podDone || !sameSlot(y, ext, ep) {
+		return 0, fmt.Errorf("המשבצת התחלפה")
+	}
+	if err := y.uploadFile(ext, audioFile(base), "audio.mp3", data, true); err != nil {
 		return 0, fmt.Errorf("העלאה לשלוחה: %w", err)
 	}
-	verified:=false
- for _,d:=range []int{0,3,7,12}{
-  time.Sleep(time.Duration(d)*time.Second)
-  if episodeAudioOK(y,ext,base,secs){verified=true;break}
- }
- if !verified||!sameSlot(y,ext,ep){return 0,fmt.Errorf("אימות משך הקובץ בשלוחה נכשל")}
- if err := y.upload(ext, introFile(base), intro); err != nil {
+	verified := false
+	for _, d := range []int{0, 3, 7, 12} {
+		time.Sleep(time.Duration(d) * time.Second)
+		if episodeAudioOK(y, ext, base, secs) {
+			verified = true
+			break
+		}
+	}
+	if !verified || !sameSlot(y, ext, ep) {
+		return 0, fmt.Errorf("אימות משך הקובץ בשלוחה נכשל")
+	}
+	if err := y.upload(ext, introFile(base), intro); err != nil {
 		return secs, fmt.Errorf("עדכון ההקראה: %w", err)
 	}
-	saved,ok,err:=y.read(ext,introFile(base))
- if err!=nil||!ok||strings.TrimSpace(saved)!=intro{return 0,fmt.Errorf("אימות ההקראה נכשל")}
- return secs, nil
+	saved, ok, err := y.read(ext, introFile(base))
+	if err != nil || !ok || strings.TrimSpace(saved) != intro {
+		return 0, fmt.Errorf("אימות ההקראה נכשל")
+	}
+	return secs, nil
 }
 
 // durText: "שעה ו-33 דקות" / "47 דקות" — להדפסה.

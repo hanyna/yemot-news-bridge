@@ -496,13 +496,18 @@ func (p *podcast) sync(cfg *config, st *state, now time.Time, keep int) {
 	}
 	for _, e := range p.eps {
 		if e.state == podQueued && !e.queued && e.src != "" && !time.Now().Before(e.retryAt) {
-			if isC14DVR(e.src){
-    ready,busy:=adoptEpisode(cfg.y,p.ext,e.id,e.base,e.ts)
-    if ready {e.state,p.dirty=podDone,true; continue}
-    if busy {continue}
-   }
-   e.queued = true
-   st.aw.add(&audioJob{key: p.jobKey(e.id), kind: "p", src: e.src, ts: e.ts}, audioTarget{ext: p.ext, base: e.base})
+			if isC14DVR(e.src) {
+				ready, busy := adoptEpisode(cfg.y, p.ext, e.id, e.base, e.ts)
+				if ready {
+					e.state, p.dirty = podDone, true
+					continue
+				}
+				if busy {
+					continue
+				}
+			}
+			e.queued = true
+			st.aw.add(&audioJob{key: p.jobKey(e.id), kind: "p", src: e.src, ts: e.ts}, audioTarget{ext: p.ext, base: e.base})
 		}
 	}
 }
@@ -527,12 +532,17 @@ func (p *podcast) finish(cfg *config, keep int) {
 		if e.state != podAudio {
 			continue
 		}
-		if isC14(p.src.url){
-   ready,busy:=adoptEpisode(cfg.y,p.ext,e.id,e.base,e.ts)
-   if ready {e.state,p.dirty=podDone,true; continue}
-   if busy {continue}
-  }
-  if e.title == "" && !p.fetchedOK {
+		if isC14(p.src.url) {
+			ready, busy := adoptEpisode(cfg.y, p.ext, e.id, e.base, e.ts)
+			if ready {
+				e.state, p.dirty = podDone, true
+				continue
+			}
+			if busy {
+				continue
+			}
+		}
+		if e.title == "" && !p.fetchedOK {
 			continue // השם יגיע מההזנה
 		}
 		if err := cfg.y.upload(p.ext, introFile(e.base), podcastIntro(p, e, cfg.loc)); err != nil {
