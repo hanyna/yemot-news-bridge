@@ -50,6 +50,8 @@ func (s *dvrJoin) appendTo(w io.Writer, buf []byte, offset, end int64) error {
 		return fmt.Errorf("קטע שידור קטוע")
 	}
 	found, keep := false, false
+	previous, step := int64(-1), int64(0)
+	recovered := 0
 	n := 0
 	for i := 0; i < len(buf); i += dvrPacket {
 		p := buf[i : i+dvrPacket]
@@ -58,7 +60,17 @@ func (s *dvrJoin) appendTo(w io.Writer, buf []byte, offset, end int64) error {
 		}
 		pid := int(p[1]&31)<<8 | int(p[2])
 		pts, audio := dvrAudioPTS(p)
+		if !audio && s.started && pid == s.pid && p[1]&0x40 != 0 && recovered == 0 {
+			pts, audio = inferAudioTime(buf[i:], pid, previous, step)
+			if audio {
+				recovered++
+			}
+		}
 		if audio {
+			if previous >= 0 {
+				step = (pts - previous) & (dvrWrap - 1)
+			}
+			previous = pts
 			if !s.started {
 				s.started, s.origin, s.last, s.pid = true, pts-offset, -1, pid
 			}
@@ -91,6 +103,9 @@ func (s *dvrJoin) appendTo(w io.Writer, buf []byte, offset, end int64) error {
 	}
 	if !found {
 		return fmt.Errorf("לא זוהה תזמון קול בקטע השידור")
+	}
+	if recovered > 0 {
+		lineStatus.healthEvent("timing", "pts", "recovered")
 	}
 	_, err := w.Write(buf[:n])
 	return err

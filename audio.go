@@ -303,7 +303,11 @@ func (w *audioWorker) step(cfg *config, inline bool) bool {
 		case exhausted:
 			result = "final"
 		}
-		lineStatus.healthEvent(job.stage, healthReason(err), result)
+		reason := healthReason(err)
+		if reason == "pts" || reason == "clock" || reason == "transport" {
+			job.stage = "timing"
+		}
+		lineStatus.healthEvent(job.stage, reason, result)
 	}
 	if isACL {
 		w.warnOnce("UploadFile", uploadACLNote)

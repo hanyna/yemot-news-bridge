@@ -44,6 +44,10 @@ func TestLineHealthPrivacy(t *testing.T) {
 func TestLineHealthBatch(t *testing.T) {
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/DownloadFile" && req.FormValue("path") == "ivr2:/1/00004.wav" {
+			fmt.Fprint(w, `{"responseStatus":"ERROR","message":"File not found"}`)
+			return
+		}
 		if req.URL.Path != "/GetIVR2Dir" || req.FormValue("path") != "ivr2:/1" {
 			t.Error("unexpected request")
 		}
@@ -72,7 +76,7 @@ func TestLineHealthBatch(t *testing.T) {
 	}
 	var out strings.Builder
 	r.renderHealth(&out)
-	for _, k := range []string{"remote/ok/verified", "remote/missing/final", "remote/length/final", "remote/invalid/final"} {
+	for _, k := range []string{"remote/ok/verified", "remote/absent/final", "remote/length/final", "remote/invalid/final"} {
 		if r.health[healthDay(time.Now().UTC())][k] != 1 || !strings.Contains(out.String(), healthLabels[strings.Split(k, "/")[1]]) {
 			t.Fatal(k, r.health, out.String())
 		}
