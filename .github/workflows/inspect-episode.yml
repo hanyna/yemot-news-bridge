@@ -29,6 +29,7 @@ jobs:
           rows=p.snapshot()
           files=p.api("GetIVR2Dir", {"path":p.EXT})["files"]
           for d,row in rows.items():
+              if d not in ("2026-12-28","2026-12-29"): continue
               hits=[f for f in files if f.get("name","").lower()==f'{row["base"]:05d}.wav']
               states=[int(l.split()[4]) for l in idx.splitlines() if l.startswith("p ") and l.split()[1]==p.episode_id(d)]
               print("SLOT",d,states,row['ready'],row["seconds"],row["minutes"],len(hits),[(int(f.get("size") or 0),float(f.get("duration") or 0)) for f in hits])
@@ -40,6 +41,7 @@ jobs:
           try:
               vm=read_tech('3/patriots-status.json')
               print("DIAG VM",vm.get("version")=="v15",vm.get("uses_cookies") is True,vm.get("last_run","")[:20],int(vm.get("done",0)),int(vm.get("failed",0)))
+              print("DIAG found", '28.12' in vm.get("found",[]),int(vm.get("skipped",0)),"duration",int(vm.get("last_duration_sec") or 0))
               for k,v in vm.get("errors",{}).items():
                   if p.re.fullmatch("[0-9-]{10}",k):
                       print("DIAG FAILED",k,[tag for tag in ("format","403","429","sign in","cookies","timed out","private","המשבצת","עיבוד","אימות","אורך","משך","העלאה","לא תואם","הורדה","המקור") if tag in str(v).lower()])

@@ -1,1 +1,1 @@
-Confirm deployment progress and verify the December 28 slot before requesting an upload
+Check first controlled run and verified durations without writing to the line
