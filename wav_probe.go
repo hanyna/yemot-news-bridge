@@ -15,6 +15,11 @@ import (
 // A directory snapshot can omit existing WAV files. Read the format header
 // only, even if the service ignores Range. A failed read is not an absence.
 func (y *yemot) probeWAV(item lineProbe) (string, string) {
+	return y.probeEpisodeWAV(item, false)
+}
+
+// A bare 404 only corroborates an empty scheduled slot after the index and directory agree.
+func (y *yemot) probeEpisodeWAV(item lineProbe, confirmedEmpty bool) (string, string) {
 	path := ivrPath(item.target.ext, audioFile(item.target.base))
 	form := url.Values{"path": {path}}
 	req, err := http.NewRequest(http.MethodPost, yemotBase+"DownloadFile", strings.NewReader(form.Encode()))
@@ -31,6 +36,9 @@ func (y *yemot) probeWAV(item lineProbe) (string, string) {
 		return healthReason(err), "unknown"
 	}
 	defer res.Body.Close()
+	if confirmedEmpty && res.StatusCode == http.StatusNotFound {
+		return "absent", "final"
+	}
 	if res.StatusCode == 401 || res.StatusCode == 403 || res.StatusCode == 429 || res.StatusCode >= 500 {
 		return healthReason(fmt.Errorf("HTTP %d", res.StatusCode)), "unknown"
 	}

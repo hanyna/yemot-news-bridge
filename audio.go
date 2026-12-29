@@ -536,6 +536,15 @@ func runAudioJob(cfg *config, j *audioJob) error {
 	}
 	j.stage = "upload"
 	for _, t := range j.targets {
+		if j.kind == "p" && isC14DVR(j.src) && t.ext == "3/3" {
+			ready, busy := adoptEpisode(cfg.y, t.ext, strings.TrimPrefix(j.key, "pod:"+t.ext+":"), t.base, j.ts)
+			if ready {
+				continue
+			}
+			if busy {
+				return &retryLaterError{fmt.Errorf("ממתין לסיום העלאת הגרסה המלאה")}
+			}
+		}
 		if err := cfg.y.uploadFile(t.ext, audioFile(t.base), "audio.mp3", data, true); err != nil {
 			if strings.Contains(err.Error(), "ACL") {
 				return &aclError{err}

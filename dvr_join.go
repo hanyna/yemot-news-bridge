@@ -60,6 +60,9 @@ func (s *dvrJoin) appendTo(w io.Writer, buf []byte, offset, end int64) error {
 		}
 		pid := int(p[1]&31)<<8 | int(p[2])
 		pts, audio := dvrAudioPTS(p)
+		if !audio && p[1]&0x40 != 0 {
+			pts, audio = splitAudioPTS(buf[i:])
+		}
 		if !audio && s.started && pid == s.pid && p[1]&0x40 != 0 && recovered == 0 {
 			pts, audio = inferAudioTime(buf[i:], pid, previous, step)
 			if audio {

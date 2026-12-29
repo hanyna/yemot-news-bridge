@@ -5,11 +5,8 @@ package main
 // יוטיוב ואתר הצפייה של ערוץ 14 חוסמים את השרתים של GitHub, אבל לא מחשב ביתי
 // בישראל; לכן ההורדה המוכנה נעשית כאן.
 //
-// איך זה משתלב בלי להתנגש בגשר: הגשר ממשיך להקליט מהשידור ולנהל את השלוחה
-// (מספור, סבב, תפריט). הכלי הזה רק *מחליף את הקול* של פרק שהגשר כבר סיים
-// (מצב 3 ב-podcast.txt) בגרסה המוכנה, ומעדכן את ההקראה לאורך האמיתי. פרק
-// שהגשר עוד לא סיים — מדלגים עליו, וננסה בהרצה הבאה. יום שאין לו סרטון מוכן
-// ביוטיוב (בעיקר חמישי) — נשארת ההקלטה מהשידור.
+// הגשר מנהל את האינדקס. מותר להשלים גם משבצת ריקה אחרי שעתיים,
+// רק לאחר בדיקה ישירה של הקובץ ואימות המשבצת. הגשר מאמת ומאמץ את התוצאה.
 //
 // מריצים: yemot-patriots.exe   (המשתנים נטענים מקובץ patriots.env ליד ה-exe
 // דרך המתקין). משתני סביבה:
@@ -44,7 +41,7 @@ const patriotsDefaultPlaylist = "PL8E54R76rowCcCOn_HQf36o1RF3_oD3z4"
 
 // patriotsVersion נכתב בתחילת כל ריצה — כדי שתמיד יהיה ברור איזו גרסה רצה
 // (היו מקרים שהותקנה גרסה ישנה מ-zip באותו שם).
-const patriotsVersion = "v14 (11.11.2026) — סיבת הכישלון נשמרת בסטטוס (errors) ומגיעה לדוח מצב הקו"
+const patriotsVersion = "v15 (29.12.2026) — אימות שמע והשלמת פרק חסר"
 
 // patriotsMain — נקודת הכניסה של תת-הפקודה (מ-main.go).
 func patriotsMain() {
@@ -74,7 +71,7 @@ func patriotsMain() {
 	// נטפרי/רימון מיירטים את ה-TLS, ולכן yt-dlp וגם קריאות הרשת של Go נכשלות
 	// באימות התעודה. מוריד השירים פותר את זה עם --no-check-certificate; כאן
 	// עושים אותו דבר. אפשר לכבות עם PATRIOTS_INSECURE_TLS=off.
-	patriotsInsecure = envOr("PATRIOTS_INSECURE_TLS", "on") != "off"
+	patriotsInsecure = runtime.GOOS == "windows" && envOr("PATRIOTS_INSECURE_TLS", "on") != "off"
 
 	// משתמשים ב-yt-dlp וב-ffmpeg שכבר מותקנים עם מוריד השירים (אותם כלים,
 	// כבר עובדים דרך נטפרי) — אם לא הוגדרו במפורש ולא נמצאים ב-PATH.
@@ -274,7 +271,7 @@ func patriotsMain() {
 			skipped++
 			continue
 		}
-		if ep.state != podDone {
+		if ep.state != podDone && !canFillEpisode(ep, start, now, playlist, ext) {
 			log.Printf("%s: הגשר עוד לא סיים את ההקלטה (מצב %d) — נדלג.", day, ep.state)
 			skipped++
 			continue
@@ -292,7 +289,7 @@ func patriotsMain() {
 			continue
 		}
 		showName := c14ShowName(v.title)
-		secs, err := patriotsUpgrade(y, ext, ytdlp, v.id, ep.base, showName, start, loc)
+		secs, err := patriotsUpgrade(y, ext, ytdlp, v.id, ep, showName, start, loc)
 		if err != nil {
 			log.Printf("%s: ההחלפה בגרסה המוכנה נכשלה (נשארת ההקלטה): %v", day, err)
 			failed++
@@ -332,6 +329,7 @@ func parentExt(ext string) string {
 // לדיווח המצב ב-GitHub, כדי שיופיע בדאשבורד. כישלון כאן לא נורא (רק הדיווח).
 func writePatriotsStatus(y *yemot, ext string, done, skipped, failed int, lastReplaced string, lastSecs int, found []string, errs map[string]string) {
 	b, _ := json.Marshal(map[string]any{
+		"uses_cookies":  len(ytCookieArgs()) > 0,
 		"version":       strings.SplitN(patriotsVersion, " ", 2)[0],
 		"errors":        errs, // למה נכשל כל תאריך — כדי שיהיה אפשר לאבחן בלי להיכנס לשרת
 		"last_run":      time.Now().UTC().Format(time.RFC3339),
@@ -346,7 +344,8 @@ func writePatriotsStatus(y *yemot, ext string, done, skipped, failed int, lastRe
 
 // patriotsUpgrade מוריד את הסרטון מיוטיוב, מנרמל, מחליף את הקול בשלוחה ומעדכן
 // את ההקראה לאורך האמיתי של הגרסה המוכנה.
-func patriotsUpgrade(y *yemot, ext, ytdlp, videoID string, base int, showName string, start time.Time, loc *time.Location) (int, error) {
+func patriotsUpgrade(y *yemot, ext, ytdlp, videoID string, ep *podEpisode, showName string, start time.Time, loc *time.Location) (int, error) {
+	base := ep.base
 	dir, err := os.MkdirTemp("", "patriots")
 	if err != nil {
 		return 0, err
@@ -367,12 +366,49 @@ func patriotsUpgrade(y *yemot, ext, ytdlp, videoID string, base int, showName st
 	if len(data) == 0 {
 		return 0, fmt.Errorf("הקול יצא ריק")
 	}
+	secs := ffprobeSeconds(out)
+	if secs < 2700 || secs > 9000 {
+		return 0, fmt.Errorf("משך לא תקין: %d", secs)
+	}
+	if start.Format("2006-01-02") == "2026-12-28" && (videoID != "gz4Z7JAAEdk" || secs < 4852 || secs > 4862) {
+		return 0, fmt.Errorf("המקור אינו תואם לפרק 28.12")
+	}
+	intro := patriotsIntro(showName, start, secs)
+	if ep.state == podQueued {
+		if !checkEmptyEpisode(y, ext, ep) {
+			return 0, fmt.Errorf("המשבצת השתנתה או אינה ריקה")
+		}
+		h := episodeHandoff{ep.id, base, ep.ts, secs, intro, time.Now().Unix()}
+		body, _ := json.Marshal(h)
+		if err := y.upload(ext, handoffFile(base), string(body)); err != nil {
+			return 0, fmt.Errorf("תיאום עם הגשר נכשל")
+		}
+		if !checkEmptyEpisode(y, ext, ep) {
+			return 0, fmt.Errorf("המשבצת השתנתה")
+		}
+	} else if ep.state != podDone || !sameSlot(y, ext, ep) {
+		return 0, fmt.Errorf("המשבצת התחלפה")
+	}
 	if err := y.uploadFile(ext, audioFile(base), "audio.mp3", data, true); err != nil {
 		return 0, fmt.Errorf("העלאה לשלוחה: %w", err)
 	}
-	secs := ffprobeSeconds(out)
-	if err := y.upload(ext, introFile(base), patriotsIntro(showName, start, secs)); err != nil {
+	verified := false
+	for _, d := range []int{0, 3, 7, 12} {
+		time.Sleep(time.Duration(d) * time.Second)
+		if episodeAudioOK(y, ext, base, secs) {
+			verified = true
+			break
+		}
+	}
+	if !verified || !sameSlot(y, ext, ep) {
+		return 0, fmt.Errorf("אימות משך הקובץ בשלוחה נכשל")
+	}
+	if err := y.upload(ext, introFile(base), intro); err != nil {
 		return secs, fmt.Errorf("עדכון ההקראה: %w", err)
+	}
+	saved, ok, err := y.read(ext, introFile(base))
+	if err != nil || !ok || strings.TrimSpace(saved) != intro {
+		return 0, fmt.Errorf("אימות ההקראה נכשל")
 	}
 	return secs, nil
 }
